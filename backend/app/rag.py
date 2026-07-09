@@ -15,11 +15,29 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
 
 from . import vector_store
 
 load_dotenv(Path(__file__).parent.parent / ".env")
+
+# Langfuse = the "flight recorder" for the AI (Phase 6, started early).
+# ELI10: every question gets recorded like a plane's black box — what came
+# in, which flash cards were retrieved, what the LLM said, how long it took,
+# and what it cost. When the bot gives a weird answer, you replay the tape.
+#
+# If Langfuse keys are set in .env we trace everything; if not, the app
+# runs exactly the same, just without recording.
+if os.getenv("LANGFUSE_SECRET_KEY"):
+    from langfuse import observe
+    from langfuse.openai import OpenAI  # drop-in OpenAI client that auto-logs every call
+else:
+    from openai import OpenAI
+
+    def observe(**_kwargs):
+        """No-op stand-in so @observe() still works with Langfuse off."""
+        def wrap(fn):
+            return fn
+        return wrap
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 CHAT_MODEL = "gpt-4o-mini"  # cheap + fast — perfect for grounded Q&A
@@ -57,6 +75,7 @@ def _get_chunks() -> list[vector_store.Chunk]:
     return _chunks
 
 
+@observe()  # records this whole function as one trace in Langfuse
 def answer(question: str) -> dict:
     """Returns {"answer": str, "sources": [{"source", "section", "score"}]}"""
     client = _get_client()
