@@ -12,12 +12,15 @@ ask the LLM — we hand off to a human.
 """
 
 import os
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from . import vector_store
 
+# Load .env BEFORE importing Langfuse: the Langfuse client reads its keys
+# from the environment at import time (wrong order = silent misconfig).
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 # Langfuse = the "flight recorder" for the AI (Phase 6, started early).
@@ -27,17 +30,32 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 #
 # If Langfuse keys are set in .env we trace everything; if not, the app
 # runs exactly the same, just without recording.
-if os.getenv("LANGFUSE_SECRET_KEY"):
-    from langfuse import observe
+LANGFUSE_ENABLED = bool(os.getenv("LANGFUSE_SECRET_KEY"))
+
+if LANGFUSE_ENABLED:
+    from langfuse import get_client, observe, propagate_attributes
     from langfuse.openai import OpenAI  # drop-in OpenAI client that auto-logs every call
 else:
+    from contextlib import nullcontext
+
     from openai import OpenAI
 
-    def observe(**_kwargs):
-        """No-op stand-in so @observe() still works with Langfuse off."""
+    def observe(*args, **_kwargs):
+        """No-op stand-in so @observe(...) still works with Langfuse off."""
+        if args and callable(args[0]):
+            return args[0]
+
         def wrap(fn):
             return fn
+
         return wrap
+
+    def propagate_attributes(**_kwargs):
+        return nullcontext()
+
+    def get_client():
+        return None
+
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 CHAT_MODEL = "gpt-4o-mini"  # cheap + fast — perfect for grounded Q&A
@@ -75,16 +93,32 @@ def _get_chunks() -> list[vector_store.Chunk]:
     return _chunks
 
 
-@observe()  # records this whole function as one trace in Langfuse
-def answer(question: str) -> dict:
-    """Returns {"answer": str, "sources": [{"source", "section", "score"}]}"""
-    client = _get_client()
-
-    # Step 1: fingerprint the question
-    q_embedding = client.embeddings.create(model=EMBEDDING_MODEL, input=question).data[0].embedding
-
-    # Step 2: retrieve the most relevant cards
+# as_type="retriever" tells Langfuse this span is a retrieval step, so the
+# UI shows it with retrieval-specific analytics. capture_output=False because
+# the raw return value contains 1536-number embeddings — we record a compact
+# summary below instead of megabytes of floats.
+@observe(name="retrieve-knowledge", as_type="retriever", capture_output=False)
+def _retrieve(question: str) -> list[tuple[vector_store.Chunk, float]]:
+    """Steps 1+2: fingerprint the question, find the most similar cards."""
+    q_embedding = (
+        _get_client().embeddings.create(model=EMBEDDING_MODEL, input=question).data[0].embedding
+    )
     results = vector_store.search(q_embedding, _get_chunks(), top_k=4)
+
+    if LANGFUSE_ENABLED:
+        # Record WHAT was retrieved (readable in the UI) without the embeddings
+        get_client().update_current_span(
+            output=[
+                {"source": c.source, "section": c.section, "score": round(s, 3)}
+                for c, s in results
+            ]
+        )
+    return results
+
+
+@observe(name="salon-chat")  # descriptive trace name — "answer" would be unfindable
+def _answer(question: str) -> dict:
+    results = _retrieve(question)
 
     # Guardrail: if even the BEST match is weak, don't let the LLM guess
     if not results or results[0][1] < MIN_SIMILARITY:
@@ -95,7 +129,7 @@ def answer(question: str) -> dict:
         f"[{chunk.source} — {chunk.section}]\n{chunk.text}" for chunk, _ in results
     )
 
-    completion = client.chat.completions.create(
+    completion = _get_client().chat.completions.create(
         model=CHAT_MODEL,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -111,3 +145,18 @@ def answer(question: str) -> dict:
             for chunk, score in results
         ],
     }
+
+
+def answer(question: str, session_id: str | None = None) -> dict:
+    """Public entry point. Returns {"answer": str, "sources": [...]}.
+
+    session_id groups all messages from one website visitor into a single
+    conversation in Langfuse's Sessions view — without it, a 5-message chat
+    shows up as 5 unrelated traces. The attributes set here are inherited
+    by every span created inside the `with` block.
+    """
+    with propagate_attributes(
+        session_id=session_id or f"anon-{uuid.uuid4()}",
+        tags=["rag", "chat-widget"],
+    ):
+        return _answer(question)

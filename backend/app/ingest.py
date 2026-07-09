@@ -13,9 +13,18 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
 
 from .vector_store import Chunk, save
+
+# Load .env BEFORE importing Langfuse/OpenAI so keys are in the environment
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+LANGFUSE_ENABLED = bool(os.getenv("LANGFUSE_SECRET_KEY"))
+if LANGFUSE_ENABLED:
+    from langfuse import get_client
+    from langfuse.openai import OpenAI  # traces the embedding call too
+else:
+    from openai import OpenAI
 
 KNOWLEDGE_DIR = Path(__file__).parent.parent / "data" / "knowledge"
 EMBEDDING_MODEL = "text-embedding-3-small"  # cheapest good embedding model: $0.02 per MILLION tokens
@@ -54,7 +63,6 @@ def split_into_sections(markdown: str, source: str) -> list[dict]:
 
 
 def main() -> None:
-    load_dotenv(Path(__file__).parent.parent / ".env")
     client = OpenAI()  # reads OPENAI_API_KEY from the environment
 
     # 1. Read every markdown file in the knowledge folder
@@ -81,6 +89,11 @@ def main() -> None:
     ]
     save(chunks)
     print(f"Saved {len(chunks)} embedded chunks to data/index/vectors.json — the brain is loaded!")
+
+    if LANGFUSE_ENABLED:
+        # Scripts exit immediately — flush pushes queued traces out first.
+        # (Long-running servers flush in the background; scripts must do it.)
+        get_client().flush()
 
 
 if __name__ == "__main__":

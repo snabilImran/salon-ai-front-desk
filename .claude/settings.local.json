@@ -8,7 +8,11 @@
       "Bash(python -X utf8 -c ' *)",
       "PowerShell(python --version)",
       "PowerShell(node --version)",
-      "Bash(npx --yes create-next-app@latest frontend --ts --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --use-npm --yes)"
+      "Bash(npx --yes create-next-app@latest frontend --ts --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --use-npm --yes)",
+      "WebFetch(domain:langfuse.com)",
+      "Bash(git -C \"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON\" status --short)",
+      "Bash(git -C \"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON\" show HEAD:backend/.env.example)",
+      "Bash(\"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON/backend/venv/Scripts/python.exe\" -c \"import langfuse; print\\(langfuse.__version__\\); print\\(langfuse.__file__\\)\")"
     ]
   }
 }

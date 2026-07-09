@@ -29,6 +29,9 @@ export default function Home() {
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  // One random ID per widget load — sent with every message so the backend's
+  // tracing (Langfuse) can group this visitor's whole conversation together.
+  const [sessionId] = useState(() => crypto.randomUUID());
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -45,7 +48,7 @@ export default function Home() {
       const res = await fetch("http://localhost:8000/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question }),
+        body: JSON.stringify({ message: question, session_id: sessionId }),
       });
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
