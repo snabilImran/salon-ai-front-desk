@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/PMLS/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/f9485c72-c14e-4071-90e6-1fd97c380239/c7c7405e-6440-4e57-acf3-a86b5787ce08/skills/docx/**)",
+      "Bash(pandoc 'C:\\\\Users\\\\PMLS\\\\Downloads\\\\AI front Desk custonmer based.docx' -t markdown -o __TRACKED_VAR__/frontdesk.md)",
+      "Bash(pandoc \"C:\\\\Users\\\\PMLS\\\\Downloads\\\\AI front Desk custonmer based.docx\" -t markdown)",
+      "Bash(python -c ' *)",
+      "Bash(python -X utf8 -c ' *)",
+      "PowerShell(python --version)",
+      "PowerShell(node --version)",
+      "Bash(npx --yes create-next-app@latest frontend --ts --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --use-npm --yes)"
+    ]
+  }
+}
