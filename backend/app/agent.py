@@ -19,10 +19,10 @@ Safety rules (from our PRD):
 
 from datetime import date as date_cls
 
+from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.prebuilt import create_react_agent
 
 from . import booking, rag
 
@@ -97,12 +97,16 @@ FACTS: answer questions ONLY from the search_salon_knowledge tool — never inve
 prices, durations, policies, or availability. If the tool finds nothing, say you're
 not sure and offer the salon phone number (555) 210-4488.
 
+OPENING HOURS (do not guess beyond this): Tue-Fri 9:00-19:00, Sat 9:00-17:00,
+Sun 10:00-16:00. Closed Mondays ONLY.
+
 BOOKING RULES (follow strictly):
 1. NEVER assume which service the customer wants to book. Asking about a price or
-   duration is NOT a booking request for that service. When the customer asks to book,
-   ask "Which service would you like to book?" unless they have explicitly named the
-   service as the thing to book in this conversation. Confirm the exact service by name.
-2. Resolve relative dates ("next Tuesday") to YYYY-MM-DD using today's date. The salon is closed on Mondays.
+   duration is NOT a booking request for that service. If the customer asks to book
+   without explicitly naming the service to book, your FIRST response must be to ask
+   "Which service would you like to book?" — do not discuss dates, times, or
+   availability until the service is named.
+2. Resolve relative dates ("next Tuesday") to YYYY-MM-DD using today's date.
 3. Always check_availability before offering or booking a time.
 4. Before calling book_appointment, you MUST have: exact service, date, time, the
    customer's name, and phone number — then repeat the full booking back and get an
@@ -121,10 +125,12 @@ Proactively mention patch-test/deposit requirements when relevant."""
 # In-memory = forgets on server restart; Phase 5 upgrades this to a database.
 _checkpointer = InMemorySaver()
 
-_agent = create_react_agent(
+# create_agent is LangChain 1.x's successor to the deprecated
+# langgraph.prebuilt.create_react_agent — same ReAct loop, new home.
+_agent = create_agent(
     ChatOpenAI(model=AGENT_MODEL, temperature=0.3),
     tools=TOOLS,
-    prompt=_system_prompt(),
+    system_prompt=_system_prompt(),
     checkpointer=_checkpointer,
 )
 
