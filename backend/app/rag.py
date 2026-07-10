@@ -79,7 +79,6 @@ Rules:
 """
 
 _client: OpenAI | None = None
-_chunks: list[vector_store.Chunk] | None = None
 
 
 def _get_client() -> OpenAI:
@@ -87,13 +86,6 @@ def _get_client() -> OpenAI:
     if _client is None:
         _client = OpenAI()
     return _client
-
-
-def _get_chunks() -> list[vector_store.Chunk]:
-    global _chunks
-    if _chunks is None:
-        _chunks = vector_store.load()  # load the index once, keep it in memory
-    return _chunks
 
 
 # as_type="retriever" tells Langfuse this span is a retrieval step, so the
@@ -106,7 +98,7 @@ def _retrieve(question: str) -> list[tuple[vector_store.Chunk, float]]:
     q_embedding = (
         _get_client().embeddings.create(model=EMBEDDING_MODEL, input=question).data[0].embedding
     )
-    results = vector_store.search(q_embedding, _get_chunks(), top_k=4)
+    results = vector_store.search(q_embedding, top_k=4)  # Qdrant does the similarity math now
 
     if LANGFUSE_ENABLED:
         # Record WHAT was retrieved (readable in the UI) without the embeddings

@@ -8,9 +8,11 @@ venv/
 __pycache__/
 *.pyc
 
-# Generated vector index and appointment database
+# Generated vector index, Qdrant storage, and appointment database
 backend/data/index/
+backend/data/qdrant/
 backend/data/salon.db
+backend/data/knowledge_crawled/
 
 # Node / Next.js
 node_modules/

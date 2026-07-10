@@ -15,6 +15,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from .vector_store import Chunk, save
+from .vector_store import close as close_store
 
 # Load .env BEFORE importing Langfuse/OpenAI so keys are in the environment
 load_dotenv(Path(__file__).parent.parent / ".env")
@@ -115,7 +116,8 @@ def main() -> None:
         for s, item in zip(raw_sections, response.data)
     ]
     save(chunks)
-    print(f"Saved {len(chunks)} embedded chunks to data/index/vectors.json — the brain is loaded!")
+    close_store()
+    print(f"Saved {len(chunks)} embedded chunks into Qdrant (data/qdrant) — the brain is loaded!")
 
     if LANGFUSE_ENABLED:
         # Scripts exit immediately — flush pushes queued traces out first.

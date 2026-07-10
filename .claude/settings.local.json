@@ -18,7 +18,8 @@
       "mcp__visualize__read_me",
       "mcp__visualize__show_widget",
       "Bash(claude mcp *)",
-      "mcp__salon-booking__salon_list_services"
+      "mcp__salon-booking__salon_list_services",
+      "Bash(git mv *)"
     ]
   }
 }
