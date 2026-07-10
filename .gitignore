@@ -8,8 +8,9 @@ venv/
 __pycache__/
 *.pyc
 
-# Generated vector index
+# Generated vector index and appointment database
 backend/data/index/
+backend/data/salon.db
 
 # Node / Next.js
 node_modules/
