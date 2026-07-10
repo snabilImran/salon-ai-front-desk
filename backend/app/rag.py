@@ -12,7 +12,6 @@ ask the LLM — we hand off to a human.
 """
 
 import os
-import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -30,7 +29,11 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 #
 # If Langfuse keys are set in .env we trace everything; if not, the app
 # runs exactly the same, just without recording.
-LANGFUSE_ENABLED = bool(os.getenv("LANGFUSE_SECRET_KEY"))
+# Both keys required — with only one set, the SDK starts but silently drops
+# every trace, which is worse than tracing being off.
+LANGFUSE_ENABLED = bool(
+    os.getenv("LANGFUSE_SECRET_KEY") and os.getenv("LANGFUSE_PUBLIC_KEY")
+)
 
 if LANGFUSE_ENABLED:
     from langfuse import get_client, observe, propagate_attributes
@@ -155,8 +158,10 @@ def answer(question: str, session_id: str | None = None) -> dict:
     shows up as 5 unrelated traces. The attributes set here are inherited
     by every span created inside the `with` block.
     """
-    with propagate_attributes(
-        session_id=session_id or f"anon-{uuid.uuid4()}",
-        tags=["rag", "chat-widget"],
-    ):
+    attributes: dict = {"tags": ["rag", "chat-widget"]}
+    if session_id:
+        # Clip whatever the client sent — Langfuse session ids max out at 200 chars.
+        # No session_id → no session at all (better than fake one-message sessions).
+        attributes["session_id"] = str(session_id)[:200]
+    with propagate_attributes(**attributes):
         return _answer(question)

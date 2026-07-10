@@ -31,7 +31,13 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   // One random ID per widget load — sent with every message so the backend's
   // tracing (Langfuse) can group this visitor's whole conversation together.
-  const [sessionId] = useState(() => crypto.randomUUID());
+  // crypto.randomUUID only exists on https/localhost — fall back gracefully
+  // so the widget never crashes when demoed over plain http (e.g. LAN IP).
+  const [sessionId] = useState(() =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

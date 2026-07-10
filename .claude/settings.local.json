@@ -12,7 +12,9 @@
       "WebFetch(domain:langfuse.com)",
       "Bash(git -C \"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON\" status --short)",
       "Bash(git -C \"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON\" show HEAD:backend/.env.example)",
-      "Bash(\"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON/backend/venv/Scripts/python.exe\" -c \"import langfuse; print\\(langfuse.__version__\\); print\\(langfuse.__file__\\)\")"
+      "Bash(\"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON/backend/venv/Scripts/python.exe\" -c \"import langfuse; print\\(langfuse.__version__\\); print\\(langfuse.__file__\\)\")",
+      "Bash(\"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON/backend/venv/Scripts/python.exe\" \"C:/Users/PMLS/AppData/Local/Temp/claude/C--Users-PMLS-Documents-VPProjects-AI-FRONT-DESK-BEAUTY-AND-SALON/bb0dd3f3-ff88-4c51-af83-83688dadde90/scratchpad/test_enabled.py\")",
+      "mcp__Claude_Browser__preview_start"
     ]
   }
 }
