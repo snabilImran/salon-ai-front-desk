@@ -17,7 +17,8 @@
       "mcp__Claude_Browser__preview_start",
       "mcp__visualize__read_me",
       "mcp__visualize__show_widget",
-      "Bash(claude mcp *)"
+      "Bash(claude mcp *)",
+      "mcp__salon-booking__salon_list_services"
     ]
   }
 }
