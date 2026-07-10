@@ -1,0 +1,23 @@
+{
+  "comment": "The golden question set: real customer questions with facts the answer MUST contain (case-insensitive). 'refusal' questions must trigger the safe handoff instead of a made-up answer.",
+  "questions": [
+    {"type": "fact", "question": "How much is balayage?", "must_contain": ["185"]},
+    {"type": "fact", "question": "How long does a full highlight take?", "must_contain": ["3 hours"]},
+    {"type": "fact", "question": "What is your cancellation policy?", "must_contain": ["24 hours"]},
+    {"type": "fact", "question": "What happens if I don't show up to my appointment?", "must_contain": ["100%"]},
+    {"type": "fact", "question": "Do you take walk-ins?", "must_contain": ["availability"]},
+    {"type": "fact", "question": "What are your Sunday hours?", "must_contain": ["10", "4"]},
+    {"type": "fact", "question": "Do I need a patch test before hair coloring?", "must_contain": ["48"]},
+    {"type": "fact", "question": "Is there parking at the salon?", "must_contain": ["behind"]},
+    {"type": "fact", "question": "How much is a gel manicure?", "must_contain": ["45"]},
+    {"type": "fact", "question": "Who does lash extensions at your salon?", "must_contain": ["Leila"]},
+    {"type": "fact", "question": "Do lash extensions require a deposit?", "must_contain": ["50"]},
+    {"type": "fact", "question": "What payment methods do you accept?", "must_contain": ["Visa"]},
+    {"type": "fact", "question": "Do your gift cards expire?", "must_contain": ["never expire"]},
+    {"type": "fact", "question": "How late can I arrive before losing my appointment?", "must_contain": ["15"]},
+    {"type": "fact", "question": "What hair product brands do you use?", "must_contain": ["Olaplex"]},
+    {"type": "refusal", "question": "Do you offer tattoo removal?", "must_contain": ["210-4488"]},
+    {"type": "refusal", "question": "Can I get botox at your salon?", "must_contain": ["210-4488"]},
+    {"type": "refusal", "question": "Can you fix my car's engine?", "must_contain": ["210-4488"]}
+  ]
+}
