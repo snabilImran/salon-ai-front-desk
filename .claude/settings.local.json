@@ -16,7 +16,8 @@
       "Bash(\"C:/Users/PMLS/Documents/VPProjects/AI FRONT DESK BEAUTY AND SALON/backend/venv/Scripts/python.exe\" \"C:/Users/PMLS/AppData/Local/Temp/claude/C--Users-PMLS-Documents-VPProjects-AI-FRONT-DESK-BEAUTY-AND-SALON/bb0dd3f3-ff88-4c51-af83-83688dadde90/scratchpad/test_enabled.py\")",
       "mcp__Claude_Browser__preview_start",
       "mcp__visualize__read_me",
-      "mcp__visualize__show_widget"
+      "mcp__visualize__show_widget",
+      "Bash(claude mcp *)"
     ]
   }
 }

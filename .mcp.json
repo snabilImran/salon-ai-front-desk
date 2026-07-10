@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "salon-booking": {
+      "command": "C:\\Users\\PMLS\\Documents\\VPProjects\\AI FRONT DESK BEAUTY AND SALON\\backend\\venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "env": {
+        "PYTHONPATH": "C:\\Users\\PMLS\\Documents\\VPProjects\\AI FRONT DESK BEAUTY AND SALON\\backend"
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import rag
+from . import agent, rag
 
 
 @asynccontextmanager
@@ -39,7 +39,7 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     message: str
-    session_id: str | None = None  # groups one visitor's messages in Langfuse
+    session_id: str | None = None  # conversation memory key + Langfuse session
 
 
 @app.get("/api/health")
@@ -49,4 +49,13 @@ def health():
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
+    """The full agent: RAG brain + booking hands + conversation memory."""
+    # No session_id → no memory to key on; treat each message independently
+    session = request.session_id or "one-off"
+    return agent.chat(request.message, session_id=session)
+
+
+@app.post("/api/ask")
+def ask(request: ChatRequest):
+    """Phase 1 pure RAG Q&A (no tools, no memory) — kept for comparison."""
     return rag.answer(request.message, session_id=request.session_id)

@@ -17,7 +17,7 @@ Think of the finished agent as a person:
 
 ---
 
-## Phase 1 — The Brain (RAG) ← WE ARE HERE
+## Phase 1 — The Brain (RAG) ✅ DONE
 
 **RAG = Retrieval-Augmented Generation.** ELI10: the AI is a smart new employee who
 knows nothing about YOUR salon. Instead of making them memorize everything (impossible),
@@ -42,7 +42,8 @@ prices = angry customers, so this matters.
 Later in Phase 1: **web crawler** — point the bot at any salon's real website and it
 builds its own binder automatically.
 
-## Phase 2 — The Hands (MCP + booking)
+## Phase 2 — The Hands (MCP + booking) ← WE ARE HERE
+Built so far: ✅ Bite 1 appointment book (SQLite) · ✅ Bite 2 MCP server · ✅ Bite 3 LangGraph agent with conversation memory. Remaining: hard confirmation gates, SMS (Twilio).
 **MCP (Model Context Protocol)** = a universal "USB port" for AI tools. We build an MCP
 server exposing tools like `check_availability`, `book_appointment`, `send_sms`.
 Any AI (Claude, our agent) can plug in and use them. Stack: MCP Python SDK,

@@ -4,3 +4,6 @@ openai
 python-dotenv
 langfuse
 mcp
+langgraph
+langchain
+langchain-openai
