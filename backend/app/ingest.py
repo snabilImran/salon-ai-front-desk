@@ -27,7 +27,9 @@ else:
     from openai import OpenAI
 
 KNOWLEDGE_DIR = Path(__file__).parent.parent / "data" / "knowledge"
+CRAWLED_DIR = Path(__file__).parent.parent / "data" / "knowledge_crawled"  # filled by app.crawler
 EMBEDDING_MODEL = "text-embedding-3-small"  # cheapest good embedding model: $0.02 per MILLION tokens
+MAX_SECTION_CHARS = 2000  # crawled pages may lack headings — slice anything bigger
 
 
 def split_into_sections(markdown: str, source: str) -> list[dict]:
@@ -59,17 +61,42 @@ def split_into_sections(markdown: str, source: str) -> list[dict]:
             "text": "\n".join(current_lines).strip(),
             "source": source,
         })
-    return sections
+    return [piece for s in sections for piece in _slice_if_long(s)]
+
+
+def _slice_if_long(section: dict) -> list[dict]:
+    """Crawled pages often have no '## ' headings, so a whole page lands in
+    one giant section. Giant chunks retrieve badly (their fingerprint is a
+    blur of many topics) — slice them into ~1200-char pieces on paragraph
+    boundaries instead."""
+    text = section["text"]
+    if len(text) <= MAX_SECTION_CHARS:
+        return [section]
+    pieces, current = [], ""
+    for para in text.split("\n\n"):
+        if current and len(current) + len(para) > 1200:
+            pieces.append(current.strip())
+            current = ""
+        current += para + "\n\n"
+    if current.strip():
+        pieces.append(current.strip())
+    return [
+        {**section, "section": f"{section['section']} (part {i + 1})", "text": p}
+        for i, p in enumerate(pieces)
+    ]
 
 
 def main() -> None:
     client = OpenAI()  # reads OPENAI_API_KEY from the environment
 
-    # 1. Read every markdown file in the knowledge folder
+    # 1. Read every markdown file: curated docs + anything the crawler saved
+    md_files = sorted(KNOWLEDGE_DIR.glob("*.md"))
+    if CRAWLED_DIR.exists():
+        md_files += sorted(CRAWLED_DIR.glob("*.md"))
     raw_sections: list[dict] = []
-    for md_file in sorted(KNOWLEDGE_DIR.glob("*.md")):
+    for md_file in md_files:
         raw_sections.extend(split_into_sections(md_file.read_text(encoding="utf-8"), md_file.name))
-    print(f"Chunked {len(raw_sections)} sections from {len(list(KNOWLEDGE_DIR.glob('*.md')))} documents")
+    print(f"Chunked {len(raw_sections)} sections from {len(md_files)} documents")
 
     # 2. Embed ALL chunks in one API call (batching = faster + same price)
     response = client.embeddings.create(
