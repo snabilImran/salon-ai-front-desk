@@ -42,15 +42,16 @@ prices = angry customers, so this matters.
 Later in Phase 1: **web crawler** — point the bot at any salon's real website and it
 builds its own binder automatically.
 
-## Phase 2 — The Hands (MCP + booking) ← WE ARE HERE
-Built so far: ✅ Bite 1 appointment book (SQLite) · ✅ Bite 2 MCP server · ✅ Bite 3 LangGraph agent with conversation memory (+ never-assume-the-service rule) · ✅ web crawler (httpx + trafilatura) · ✅ Qdrant vector store (local mode; mini_vector_store.py kept as the teaching artifact) · ✅ golden-question eval harness (18/18 = 100%). Remaining: hard confirmation gates, SMS (Twilio).
+## Phase 2 — The Hands (MCP + booking) ✅ DONE
+
+✅ PHASE 2 COMPLETE: Bite 1 appointment book (SQLite) · Bite 2 MCP server · Bite 3 LangGraph agent with conversation memory (+ never-assume-the-service rule) · web crawler (httpx + trafilatura) · Qdrant vector store (local mode; mini_vector_store.py kept as the teaching artifact) · golden-question eval harness (18/18 = 100%) · Bite 4 hard confirmation gate (HumanInTheLoopMiddleware — code-level freeze before book/cancel) · Bite 5 SMS confirmations (Twilio, demo-outbox mode without keys).
 **MCP (Model Context Protocol)** = a universal "USB port" for AI tools. We build an MCP
 server exposing tools like `check_availability`, `book_appointment`, `send_sms`.
 Any AI (Claude, our agent) can plug in and use them. Stack: MCP Python SDK,
 Google Calendar/Cal.com API, Twilio (SMS), Airtable (free CRM).
 Rules: always confirm before booking, log every tool call, hand off to a human after 2 failures.
 
-## Phase 3 — The Eyes (OCR)
+## Phase 3 — The Eyes (OCR) ← WE ARE HERE (next up)
 **OCR = Optical Character Recognition** — turning a photo of a form into text a computer
 can use. Salon use case: new-client intake forms, allergy/patch-test consent forms.
 Stack: AWS Textract (or free Tesseract), confidence scores, human review queue for

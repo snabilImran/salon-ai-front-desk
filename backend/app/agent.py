@@ -20,9 +20,11 @@ Safety rules (from our PRD):
 from datetime import date as date_cls
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from . import booking, rag
 
@@ -108,9 +110,11 @@ BOOKING RULES (follow strictly):
    availability until the service is named.
 2. Resolve relative dates ("next Tuesday") to YYYY-MM-DD using today's date.
 3. Always check_availability before offering or booking a time.
-4. Before calling book_appointment, you MUST have: exact service, date, time, the
-   customer's name, and phone number — then repeat the full booking back and get an
-   explicit "yes" from the customer. Never book without that confirmation.
+4. Before calling book_appointment, you MUST have all five pieces: exact service,
+   date, time, the customer's name, and phone number. Once you have them, call
+   book_appointment directly — the system itself pauses and asks the customer for
+   final confirmation before anything executes, so do NOT ask "shall I book it?"
+   yourself.
 5. After booking, give the customer their booking id and mention any notes
    (deposit, patch test) from the tool result.
 6. To cancel you need the booking id and the phone number used to book.
@@ -125,12 +129,26 @@ Proactively mention patch-test/deposit requirements when relevant."""
 # In-memory = forgets on server restart; Phase 5 upgrades this to a database.
 _checkpointer = InMemorySaver()
 
+# The HARD confirmation gate (Phase 2's last safety piece). The prompt rules
+# above are politeness; THIS is physics: LangChain's HumanInTheLoopMiddleware
+# freezes the whole graph the moment the model tries to press book/cancel,
+# no matter what the LLM decided. Execution only continues when OUR code
+# resumes it with an approve/reject decision (see chat() below).
+_gate = HumanInTheLoopMiddleware(
+    interrupt_on={
+        "book_appointment": {"allowed_decisions": ["approve", "reject"]},
+        "cancel_appointment": {"allowed_decisions": ["approve", "reject"]},
+    },
+    description_prefix="Customer confirmation required",
+)
+
 # create_agent is LangChain 1.x's successor to the deprecated
 # langgraph.prebuilt.create_react_agent — same ReAct loop, new home.
 _agent = create_agent(
     ChatOpenAI(model=AGENT_MODEL, temperature=0.3),
     tools=TOOLS,
     system_prompt=_system_prompt(),
+    middleware=[_gate],
     checkpointer=_checkpointer,
 )
 
@@ -142,6 +160,44 @@ if rag.LANGFUSE_ENABLED:
     _callbacks = [CallbackHandler()]
 
 
+# Sessions whose graph is frozen at the gate, mapped to the paused actions.
+# (In-memory, like our checkpointer — Phase 5 moves both to a database.)
+_pending_gate: dict[str, list[dict]] = {}
+
+_confirm_classifier = ChatOpenAI(model=AGENT_MODEL, temperature=0)
+
+
+def _confirms(message: str) -> bool:
+    """Did the customer say yes? We ask a tiny LLM instead of keyword-matching,
+    so 'yep go ahead', 'haan please', and 'actually make it 3pm' all get read
+    correctly. Ambiguous → NO (never execute on a maybe)."""
+    verdict = _confirm_classifier.invoke([
+        ("system", "A salon customer was just asked to confirm a pending booking action "
+                   "(yes/no). Does their reply clearly mean YES, proceed? "
+                   "Answer with exactly one word: YES or NO. If ambiguous, answer NO."),
+        ("user", message),
+    ]).content.strip().upper()
+    return verdict.startswith("YES")
+
+
+def _confirmation_question(actions: list[dict]) -> str:
+    """Turn the frozen tool calls into a human question for the customer."""
+    parts = []
+    for a in actions:
+        args = a["args"]
+        if a["name"] == "book_appointment":
+            stylist = f" with {args['stylist']}" if args.get("stylist") else ""
+            parts.append(
+                f"book {args.get('service')} on {args.get('date')} at {args.get('time')}"
+                f"{stylist} for {args.get('customer_name')} (phone {args.get('customer_phone')})"
+            )
+        elif a["name"] == "cancel_appointment":
+            parts.append(f"cancel booking #{args.get('booking_id')}")
+        else:
+            parts.append(f"{a['name']} {args}")
+    return f"Just to confirm: I'm about to {' and '.join(parts)}. Shall I go ahead? (yes/no)"
+
+
 def chat(message: str, session_id: str) -> dict:
     """One turn of conversation. Same session_id = same remembered chat."""
     config = {
@@ -150,5 +206,26 @@ def chat(message: str, session_id: str) -> dict:
         "run_name": "salon-agent",
         "metadata": {"langfuse_session_id": session_id, "langfuse_tags": ["agent", "chat-widget"]},
     }
-    result = _agent.invoke({"messages": [("user", message)]}, config)
+
+    if session_id in _pending_gate:
+        # The graph is frozen at the gate — this message is the verdict.
+        actions = _pending_gate.pop(session_id)
+        if _confirms(message):
+            decisions = [{"type": "approve"}] * len(actions)
+        else:
+            decisions = [{
+                "type": "reject",
+                "message": (f"The customer did NOT confirm. They replied: {message!r}. "
+                            "Do not execute. Address their reply and only retry if they ask."),
+            }] * len(actions)
+        result = _agent.invoke(Command(resume={"decisions": decisions}), config)
+    else:
+        result = _agent.invoke({"messages": [("user", message)]}, config)
+
+    # Did this run freeze at the gate? Then ask the customer instead of answering.
+    if interrupts := result.get("__interrupt__"):
+        actions = interrupts[0].value["action_requests"]
+        _pending_gate[session_id] = actions
+        return {"answer": _confirmation_question(actions), "sources": []}
+
     return {"answer": result["messages"][-1].content, "sources": []}

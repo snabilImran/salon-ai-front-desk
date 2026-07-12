@@ -13,6 +13,7 @@ backend/data/index/
 backend/data/qdrant/
 backend/data/salon.db
 backend/data/knowledge_crawled/
+backend/data/sms_outbox.jsonl
 
 # Node / Next.js
 node_modules/

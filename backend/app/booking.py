@@ -172,6 +172,17 @@ def _find_service(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
     return row
 
 
+def _try_sms(to: str, body: str) -> None:
+    """Confirmation texts are a courtesy — a booking must NEVER fail
+    because the text couldn't send."""
+    try:
+        from . import sms
+
+        sms.send_sms(to, body)
+    except Exception as e:
+        print(f"  (sms skipped: {type(e).__name__}: {e})")
+
+
 # ---------- the three actions the agent will use ----------
 
 def check_availability(service: str, date: str, stylist: str | None = None) -> dict:
@@ -255,12 +266,17 @@ def book_appointment(service: str, date: str, time: str, customer_name: str,
             (customer_name, customer_phone, svc["id"], sty["id"], date,
              start, start + svc["duration_min"], datetime.now().isoformat(timespec="seconds")),
         )
-        return {
+        receipt = {
             "ok": True, "booking_id": cur.lastrowid, "service": svc["name"],
             "stylist": chosen, "date": date, "time": time,
             "duration_min": svc["duration_min"], "price_from": svc["price_from"],
             "customer": customer_name, "notes": avail["notes"],
         }
+    _try_sms(customer_phone,
+             f"Glow & Grace: your {receipt['service']} is booked for {date} at {time} "
+             f"with {chosen}. Booking #{receipt['booking_id']}. "
+             f"Questions? Call (555) 210-4488.")
+    return receipt
 
 
 def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
@@ -281,9 +297,13 @@ def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
         if row["status"] == "cancelled":
             return {"ok": False, "error": f"Booking #{booking_id} is already cancelled."}
         conn.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ?", (booking_id,))
-        return {"ok": True, "cancelled": booking_id, "service": row["service_name"],
-                "stylist": row["stylist_name"], "date": row["date"],
-                "time": _to_hhmm(row["start_min"])}
+        result = {"ok": True, "cancelled": booking_id, "service": row["service_name"],
+                  "stylist": row["stylist_name"], "date": row["date"],
+                  "time": _to_hhmm(row["start_min"])}
+    _try_sms(customer_phone,
+             f"Glow & Grace: your {result['service']} on {result['date']} at "
+             f"{result['time']} has been cancelled. Booking #{booking_id}.")
+    return result
 
 
 # ---------- demo: watch the appointment book work ----------
