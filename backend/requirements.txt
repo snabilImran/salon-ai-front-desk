@@ -4,6 +4,14 @@ openai
 python-dotenv
 langfuse
 mcp
+twilio
+httpx
+trafilatura
+beautifulsoup4
+qdrant-client
+pillow
+pypdfium2
+python-multipart
 langgraph
 langchain
 langchain-openai

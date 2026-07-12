@@ -51,13 +51,20 @@ Any AI (Claude, our agent) can plug in and use them. Stack: MCP Python SDK,
 Google Calendar/Cal.com API, Twilio (SMS), Airtable (free CRM).
 Rules: always confirm before booking, log every tool call, hand off to a human after 2 failures.
 
-## Phase 3 — The Eyes (OCR) ← WE ARE HERE (next up)
+## Phase 3 — The Eyes (Document Intelligence) ✅ DONE
+Built with a vision LLM (gpt-4o-mini reads AND understands the form in one step —
+the 2026 approach; classic OCR like Textract/Tesseract remains for huge scale):
+intake.py (per-field confidence + strict JSON schema), validation rules (consent
+gate for allergy data!), human-review queue (FR3.3), /api/intake/* endpoints,
+staff admin page at /admin, synthetic test forms + PDF path verified (FR3.1).
+Hard-won prompt lessons: digit-by-digit phone transcription, empty-checkbox
+detection, string-"null" normalization.
 **OCR = Optical Character Recognition** — turning a photo of a form into text a computer
 can use. Salon use case: new-client intake forms, allergy/patch-test consent forms.
 Stack: AWS Textract (or free Tesseract), confidence scores, human review queue for
 low-confidence reads. ⚠️ Allergy data is legally "special" — we design consent in from day 1.
 
-## Phase 4 — Ears & Mouth (Voice)
+## Phase 4 — Ears & Mouth (Voice) ← WE ARE HERE (next up)
 The showpiece. Caller speaks → **ASR/STT** (Deepgram) turns speech to text → our agent
 (brain + hands) decides → **TTS** (ElevenLabs/Cartesia) turns the reply into a voice →
 **Twilio** carries the phone call. Orchestrated with **Pipecat or LiveKit** so the caller

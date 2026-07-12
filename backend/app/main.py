@@ -9,11 +9,11 @@ Run:  venv\\Scripts\\uvicorn app.main:app --reload --port 8000
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import agent, rag
+from . import agent, intake, rag
 
 
 @asynccontextmanager
@@ -59,3 +59,29 @@ def chat(request: ChatRequest):
 def ask(request: ChatRequest):
     """Phase 1 pure RAG Q&A (no tools, no memory) — kept for comparison."""
     return rag.answer(request.message, session_id=request.session_id)
+
+
+# ---------- Phase 3: intake form document intelligence ----------
+
+class ReviewRequest(BaseModel):
+    action: str                      # 'approve' | 'reject'
+    corrections: dict | None = None  # optional human-fixed field values
+
+
+@app.post("/api/intake/upload")
+async def intake_upload(file: UploadFile = File(...)):
+    """Photo/scan/PDF of an intake form in → structured record out."""
+    data = await file.read()
+    return intake.process_upload(file.filename or "upload", data)
+
+
+@app.get("/api/intake/records")
+def intake_records(status: str | None = None):
+    """All intake records, optionally filtered (?status=needs_review)."""
+    return {"records": intake.list_records(status)}
+
+
+@app.post("/api/intake/{record_id}/review")
+def intake_review(record_id: int, review: ReviewRequest):
+    """Human verdict on a queued record (FR3.3)."""
+    return intake.review(record_id, review.action, review.corrections)
