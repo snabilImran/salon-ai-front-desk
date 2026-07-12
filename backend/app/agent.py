@@ -73,16 +73,19 @@ def check_availability(service: str, date: str, stylist: str | None = None) -> d
 @tool
 def book_appointment(service: str, date: str, time: str, customer_name: str,
                      customer_phone: str, stylist: str | None = None) -> dict:
-    """Write a booking into the calendar. ONLY call after the customer has
-    explicitly confirmed service, date, time, and given their name AND phone.
+    """Write a booking into the calendar. Call as soon as you have service,
+    date, time, name, and phone (reuse values already given in conversation).
+    The system pauses for the customer's final confirmation automatically.
     date=YYYY-MM-DD, time=HH:MM on the half hour."""
     return booking.book_appointment(service, date, time, customer_name, customer_phone, stylist)
 
 
 @tool
 def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
-    """Cancel an existing booking. Requires the booking id and the SAME phone
-    number used to book (identity check). Confirm with the customer first."""
+    """Cancel an existing booking. Needs the booking id and the phone number
+    used to book (identity check) — REUSE both from this conversation when
+    known (e.g. from a booking you just made); do not re-ask for them.
+    The system pauses for the customer's final confirmation automatically."""
     return booking.cancel_appointment(booking_id, customer_phone)
 
 
@@ -109,16 +112,24 @@ BOOKING RULES (follow strictly):
    "Which service would you like to book?" — do not discuss dates, times, or
    availability until the service is named.
 2. Resolve relative dates ("next Tuesday") to YYYY-MM-DD using today's date.
-3. Always check_availability before offering or booking a time.
-4. Before calling book_appointment, you MUST have all five pieces: exact service,
-   date, time, the customer's name, and phone number. Once you have them, call
-   book_appointment directly — the system itself pauses and asks the customer for
-   final confirmation before anything executes, so do NOT ask "shall I book it?"
-   yourself.
-5. After booking, give the customer their booking id and mention any notes
+3. Always check_availability before offering or booking a time. Use tools
+   immediately when needed — NEVER ask permission to use a tool ("Would you like
+   me to check availability?" is forbidden; just check it).
+4. Collect all five pieces: exact service, date, time, the customer's name, and
+   phone number (reusing anything already known from the conversation). The moment
+   you have all five, CALL book_appointment immediately. You must NEVER ask
+   "shall I book it?", "would you like me to proceed?", or repeat the details back
+   as a question — the system itself pauses and asks the customer for final
+   confirmation. Your own extra confirmation question would make them confirm twice.
+5. This conversation has memory: REUSE details the customer already gave
+   (name, phone number, preferred stylist). Never ask again for information
+   already provided in this conversation — it appears in the confirmation
+   step anyway, so the customer can still correct it.
+6. After booking, give the customer their booking id and mention any notes
    (deposit, patch test) from the tool result.
-6. To cancel you need the booking id and the phone number used to book.
-7. If a tool fails twice in a row, apologize and hand off: "please call us at
+7. To cancel you need the booking id and the phone number used to book — reuse
+   them from this conversation when known (rule 5 applies here too).
+8. If a tool fails twice in a row, apologize and hand off: "please call us at
    (555) 210-4488 and our team will sort it out right away."
 
 STYLE: warm, short (1–3 sentences per reply), like a great front-desk person.
