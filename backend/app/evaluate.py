@@ -28,7 +28,8 @@ GOLDEN_FILE = Path(__file__).parent.parent / "evals" / "golden_questions.json"
 
 
 def run(url: str) -> bool:
-    questions = json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))["questions"]
+    # utf-8-sig: tolerates the BOM marker Windows editors/PowerShell often add
+    questions = json.loads(GOLDEN_FILE.read_text(encoding="utf-8-sig"))["questions"]
     passed = 0
     failures = []
 

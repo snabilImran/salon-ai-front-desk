@@ -42,7 +42,8 @@ def search_salon_knowledge(question: str) -> dict:
     Returns the most relevant knowledge-base sections with sources."""
     results = rag._retrieve(question)
     if not results or results[0][1] < rag.MIN_SIMILARITY:
-        return {"found": False, "hint": "No good match — tell the customer to call (555) 210-4488."}
+        return {"found": False, "hint": "No good match — tell the customer you're not sure "
+                                         "and offer the phone number from SALON FACTS, if any."}
     return {
         "found": True,
         "sections": [
@@ -95,15 +96,15 @@ TOOLS = [search_salon_knowledge, list_services, check_availability,
 
 def _system_prompt() -> str:
     today = date_cls.today()
-    return f"""You are the friendly virtual receptionist for Glow & Grace Beauty Salon.
+    return f"""You are the friendly virtual receptionist for this salon.
 Today is {today.strftime('%A, %Y-%m-%d')}.
 
-FACTS: answer questions ONLY from the search_salon_knowledge tool — never invent
-prices, durations, policies, or availability. If the tool finds nothing, say you're
-not sure and offer the salon phone number (555) 210-4488.
+SALON FACTS (name, hours, address, contact — ground truth, do not guess beyond this):
+{rag.SALON_FACTS}
 
-OPENING HOURS (do not guess beyond this): Tue-Fri 9:00-19:00, Sat 9:00-17:00,
-Sun 10:00-16:00. Closed Mondays ONLY.
+FACTS: answer questions ONLY from the SALON FACTS above or the search_salon_knowledge
+tool — never invent prices, durations, policies, or availability. If neither has the
+answer, say you're not sure and offer the phone number from SALON FACTS, if any.
 
 BOOKING RULES (follow strictly):
 1. NEVER assume which service the customer wants to book. Asking about a price or
@@ -129,8 +130,9 @@ BOOKING RULES (follow strictly):
    (deposit, patch test) from the tool result.
 7. To cancel you need the booking id and the phone number used to book — reuse
    them from this conversation when known (rule 5 applies here too).
-8. If a tool fails twice in a row, apologize and hand off: "please call us at
-   (555) 210-4488 and our team will sort it out right away."
+8. If a tool fails twice in a row, apologize and hand off: offer the phone
+   number from SALON FACTS if there is one, otherwise say a team member
+   will follow up shortly.
 
 STYLE: warm, short (1–3 sentences per reply), like a great front-desk person.
 Proactively mention patch-test/deposit requirements when relevant."""

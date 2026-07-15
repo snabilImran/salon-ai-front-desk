@@ -12,6 +12,7 @@ qdrant-client
 pillow
 pypdfium2
 python-multipart
+deepgram-sdk
 langgraph
 langchain
 langchain-openai

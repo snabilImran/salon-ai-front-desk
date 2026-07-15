@@ -64,20 +64,6 @@ EMBEDDING_MODEL = "text-embedding-3-small"
 CHAT_MODEL = "gpt-4o-mini"  # cheap + fast — perfect for grounded Q&A
 MIN_SIMILARITY = 0.30       # below this, the best match is probably irrelevant
 
-FALLBACK_ANSWER = (
-    "I'm not sure about that one — I don't want to guess! "
-    "Please call us at (555) 210-4488 and our team will help you right away."
-)
-
-SYSTEM_PROMPT = """You are the friendly virtual receptionist for Glow & Grace Beauty Salon.
-
-Rules:
-- Answer ONLY using the salon information provided in the context below. Never invent prices, durations, policies, or availability.
-- If the context does not contain the answer, say you are not sure and suggest calling the salon at (555) 210-4488.
-- Keep answers short, warm, and helpful — 1 to 3 sentences, like a great front-desk person.
-- Always mention relevant policies proactively (e.g. if someone asks about color services, mention the patch test; if a service needs a deposit, say so).
-"""
-
 _client: OpenAI | None = None
 
 
@@ -111,18 +97,58 @@ def _retrieve(question: str) -> list[tuple[vector_store.Chunk, float]]:
     return results
 
 
+def _fetch_salon_facts() -> str:
+    """Pull THIS salon's own name/hours/address/phone straight out of whatever
+    has actually been crawled or curated, instead of hardcoding one specific
+    salon's facts into the prompt forever. Runs once at import — restart the
+    backend after re-running `python -m app.ingest` to pick up fresh facts.
+    """
+    try:
+        results = _retrieve("business name, opening hours, address, phone number")
+    except Exception:
+        return "(no salon facts indexed yet — knowledge base may be empty)"
+    if not results or results[0][1] < MIN_SIMILARITY:
+        return "(no salon facts indexed yet — knowledge base may be empty)"
+    return "\n\n".join(f"[{c.source} — {c.section}]\n{c.text}" for c, _ in results[:3])
+
+
+SALON_FACTS = _fetch_salon_facts()
+
+SYSTEM_PROMPT = f"""You are the friendly virtual receptionist for this salon.
+
+SALON FACTS (name, hours, address, contact — ground truth, do not guess beyond this):
+{SALON_FACTS}
+
+Rules:
+- Answer ONLY using the SALON FACTS above and the salon information provided in the context below. Never invent prices, durations, policies, or availability.
+- If neither the SALON FACTS nor the context has the answer, say you are not sure. If SALON_FACTS includes a phone number, suggest calling it; otherwise say a team member will follow up.
+- Keep answers short, warm, and helpful — 1 to 3 sentences, like a great front-desk person.
+- Always mention relevant policies proactively (e.g. if someone asks about color services, mention the patch test; if a service needs a deposit, say so).
+"""
+
+FALLBACK_ANSWER = (
+    "I'm not sure about that one — I don't want to guess! "
+    "Please contact us directly and our team will help you right away."
+)
+
+
 @observe(name="salon-chat")  # descriptive trace name — "answer" would be unfindable
 def _answer(question: str) -> dict:
     results = _retrieve(question)
 
-    # Guardrail: if even the BEST match is weak, don't let the LLM guess
+    # Guardrail, softened: weak retrieval no longer short-circuits to the
+    # fallback — questions like "what's your phone number?" embed far from
+    # every chunk, yet SALON_FACTS in the system prompt knows the answer.
+    # The prompt's own rules still forbid guessing beyond FACTS + context.
     if not results or results[0][1] < MIN_SIMILARITY:
-        return {"answer": FALLBACK_ANSWER, "sources": []}
-
-    # Step 3: build the context block the LLM is allowed to use
-    context = "\n\n---\n\n".join(
-        f"[{chunk.source} — {chunk.section}]\n{chunk.text}" for chunk, _ in results
-    )
+        results = []
+        context = ("(no matching knowledge-base sections — answer ONLY if the "
+                   "SALON FACTS cover it, otherwise say you are not sure)")
+    else:
+        # Step 3: build the context block the LLM is allowed to use
+        context = "\n\n---\n\n".join(
+            f"[{chunk.source} — {chunk.section}]\n{chunk.text}" for chunk, _ in results
+        )
 
     completion = _get_client().chat.completions.create(
         model=CHAT_MODEL,

@@ -33,6 +33,24 @@ EMBEDDING_MODEL = "text-embedding-3-small"  # cheapest good embedding model: $0.
 MAX_SECTION_CHARS = 2000  # crawled pages may lack headings — slice anything bigger
 
 
+def strip_repeated_lines(markdown: str) -> str:
+    """Crawled pages repeat their navigation menu ("Home", "Services", "MENU"…)
+    several times per page. Those junk lines dilute a chunk's meaning
+    fingerprint so badly that real content (like the phone number sitting
+    under two copies of the menu) becomes unfindable. Rule: any SHORT line
+    that appears 2+ times in the same page is navigation, not content."""
+    counts: dict[str, int] = {}
+    for line in markdown.splitlines():
+        key = line.strip()
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+    kept = [
+        line for line in markdown.splitlines()
+        if not (line.strip() and len(line.strip()) < 40 and counts[line.strip()] >= 2)
+    ]
+    return "\n".join(kept)
+
+
 def split_into_sections(markdown: str, source: str) -> list[dict]:
     """Cut a markdown file into one card per '## ' heading.
 
@@ -91,13 +109,32 @@ def main() -> None:
     client = OpenAI()  # reads OPENAI_API_KEY from the environment
 
     # 1. Read every markdown file: curated docs + anything the crawler saved
-    md_files = sorted(KNOWLEDGE_DIR.glob("*.md"))
-    if CRAWLED_DIR.exists():
-        md_files += sorted(CRAWLED_DIR.glob("*.md"))
+    # (either folder may be absent — e.g. curated docs moved aside for a
+    # crawled-only brain, or no crawl done yet)
+    md_files: list[Path] = []
+    for folder in (KNOWLEDGE_DIR, CRAWLED_DIR):
+        if folder.exists():
+            md_files += sorted(folder.glob("*.md"))
+    if not md_files:
+        raise SystemExit("No knowledge documents found - nothing to ingest.")
     raw_sections: list[dict] = []
     for md_file in md_files:
-        raw_sections.extend(split_into_sections(md_file.read_text(encoding="utf-8"), md_file.name))
-    print(f"Chunked {len(raw_sections)} sections from {len(md_files)} documents")
+        text = strip_repeated_lines(md_file.read_text(encoding="utf-8"))
+        raw_sections.extend(split_into_sections(text, md_file.name))
+
+    # Dedupe: crawlers often save the same page twice (/ and /index.html).
+    # Identical chunks waste retrieval slots on copies of one fact.
+    seen: set[str] = set()
+    unique_sections = []
+    for s in raw_sections:
+        key = s["text"].strip().lower()
+        if key not in seen:
+            seen.add(key)
+            unique_sections.append(s)
+    dropped = len(raw_sections) - len(unique_sections)
+    raw_sections = unique_sections
+    print(f"Chunked {len(raw_sections)} sections from {len(md_files)} documents"
+          + (f" ({dropped} duplicate chunks dropped)" if dropped else ""))
 
     # 2. Embed ALL chunks in one API call (batching = faster + same price)
     response = client.embeddings.create(

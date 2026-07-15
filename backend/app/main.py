@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import agent, intake, rag
+from . import agent, intake, rag, voice
 
 
 @asynccontextmanager
@@ -35,6 +35,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Phase 4: /voice/incoming (Twilio webhook) + /voice/stream (call audio)
+app.include_router(voice.router)
 
 
 class ChatRequest(BaseModel):
