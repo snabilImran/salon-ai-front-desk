@@ -48,7 +48,9 @@ ELEVEN_KEY = os.getenv("ELEVENLABS_API_KEY")
 ELEVEN_VOICE = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")  # "Rachel"
 VOICE_READY = bool(DEEPGRAM_KEY and ELEVEN_KEY)
 
-GREETING = "Thanks for calling Glow and Grace Beauty Salon! This is Grace, the salon's A I assistant. How can I help you today?"
+# Generic on purpose: the salon's real name lives in the knowledge base
+# (SALON_FACTS), and the agent introduces specifics itself when asked.
+GREETING = "Thanks for calling! This is Grace, the salon's A I assistant. How can I help you today?"
 
 
 # ---------- the front door: Twilio asks "what do I do with this call?" ----------
@@ -162,7 +164,7 @@ async def voice_stream(ws: WebSocket) -> None:
                     if event.speech_final and sentence_parts:
                         user_text = " ".join(sentence_parts).strip()
                         sentence_parts = []
-                        print(f"  CALLER: {user_text}")
+                        print(f"  CALLER: {user_text}", flush=True)
                         asyncio.create_task(handle_turn(user_text))
 
         ears_task: asyncio.Task | None = None
@@ -174,7 +176,7 @@ async def voice_stream(ws: WebSocket) -> None:
                 if event == "start":
                     stream_sid = message["start"]["streamSid"]
                     call_sid = message["start"].get("callSid", stream_sid)
-                    print(f"📞 call started: {call_sid}")
+                    print(f"[call] started: {call_sid}", flush=True)
                     ears_task = asyncio.create_task(listen_to_ears())
                     speaking = True
                     await speak(ws, stream_sid, GREETING)
@@ -187,10 +189,10 @@ async def voice_stream(ws: WebSocket) -> None:
                     speaking = False  # our audio finished playing
 
                 elif event == "stop":
-                    print(f"📞 call ended: {call_sid}")
+                    print(f"[call] ended: {call_sid}", flush=True)
                     break
         except WebSocketDisconnect:
-            print(f"📞 caller hung up: {call_sid}")
+            print(f"[call] caller hung up: {call_sid}", flush=True)
         finally:
             if ears_task:
                 ears_task.cancel()

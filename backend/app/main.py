@@ -7,6 +7,7 @@ sends an order to POST /api/chat, the waiter carries it to the kitchen
 Run:  venv\\Scripts\\uvicorn app.main:app --reload --port 8000
 """
 
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, UploadFile
@@ -14,6 +15,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import agent, intake, rag, voice
+
+# Windows consoles default to cp1252 encoding — a single emoji or special
+# character in ANY log line would crash the request that printed it
+# (this literally killed our first phone call). Force UTF-8, never crash.
+for stream in (sys.stdout, sys.stderr):
+    if stream and hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 @asynccontextmanager
