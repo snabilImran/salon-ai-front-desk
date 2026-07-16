@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import agent, intake, rag, voice
+from . import agent, analytics, intake, rag, voice
 
 # Windows consoles default to cp1252 encoding — a single emoji or special
 # character in ANY log line would crash the request that printed it
@@ -96,3 +96,11 @@ def intake_records(status: str | None = None):
 def intake_review(record_id: int, review: ReviewRequest):
     """Human verdict on a queued record (FR3.3)."""
     return intake.review(record_id, review.action, review.corrections)
+
+
+# ---------- Phase 5: the owner's dashboard numbers ----------
+
+@app.get("/api/analytics")
+def analytics_summary():
+    """Bookings, intake, SMS, and AI usage — one JSON for the dashboard."""
+    return analytics.summary()

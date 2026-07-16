@@ -19,7 +19,9 @@
       "mcp__visualize__show_widget",
       "Bash(claude mcp *)",
       "mcp__salon-booking__salon_list_services",
-      "Bash(git mv *)"
+      "Bash(git mv *)",
+      "Skill(dataviz)",
+      "Skill(dataviz:*)"
     ]
   }
 }

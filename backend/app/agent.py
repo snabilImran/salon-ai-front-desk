@@ -220,7 +220,10 @@ VOICE_STYLE_NOTE = (
     "The customer is on a live PHONE call. Speak like a warm human receptionist: "
     "ONE short natural sentence (two only if truly needed). Never lists, never "
     "formatting, never emojis. Say prices and times the way people say them out "
-    "loud. Don't repeat information the customer already heard this call."
+    "loud. Don't repeat information the customer already heard this call. "
+    "If they say 'hello?', ask you to repeat, or seem not to have heard: NEVER "
+    "repeat your previous sentence word-for-word — give a much shorter rephrasing "
+    "of just the key point."
 )
 
 

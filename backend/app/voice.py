@@ -59,7 +59,9 @@ FILLERS = [
     "Just a second.",
     "Sure, checking now.",
 ]
-FILLER_AFTER_SECONDS = 2.0   # fast answers (most of them) get NO filler
+FILLER_AFTER_SECONDS = 1.5   # fast answers (most of them) get NO filler
+KEEPALIVE_PHRASE = "Thanks for your patience, almost done."
+KEEPALIVE_EVERY_SECONDS = 6.0  # marathon tool-chains must not go silent
 BARGE_IN_MIN_WORDS = 2       # "okay" or a cough must not cut her off
 
 _audio_cache: dict[str, bytes] = {}  # pre-synthesized phrases (greeting, fillers)
@@ -175,6 +177,13 @@ async def voice_stream(ws: WebSocket) -> None:
         if not done and gen == my_gen:
             speaking = True
             await speak_cached(FILLERS[my_gen % len(FILLERS)], my_gen)
+            # Booking turns chain several tools (6-10s) — keep the line
+            # alive so the caller never wonders if the call dropped.
+            while True:
+                done, _ = await asyncio.wait({agent_task}, timeout=KEEPALIVE_EVERY_SECONDS)
+                if done or gen != my_gen:
+                    break
+                await speak_cached(KEEPALIVE_PHRASE, my_gen)
         answer = (await agent_task)["answer"]
         if gen != my_gen:
             return  # the caller has moved on — drop this stale answer
