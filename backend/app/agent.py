@@ -224,9 +224,11 @@ VOICE_STYLE_NOTE = (
 )
 
 
-def chat(message: str, session_id: str, voice: bool = False) -> dict:
+def chat(message: str, session_id: str, voice: bool = False,
+         caller_phone: str | None = None) -> dict:
     """One turn of conversation. Same session_id = same remembered chat.
-    voice=True adds a spoken-style instruction (short, natural sentences)."""
+    voice=True adds a spoken-style instruction (short, natural sentences).
+    caller_phone: the caller ID — so "book it on this number" works."""
     config = {
         "configurable": {"thread_id": session_id},
         "callbacks": _callbacks,
@@ -249,7 +251,12 @@ def chat(message: str, session_id: str, voice: bool = False) -> dict:
     else:
         messages: list = []
         if voice:
-            messages.append(("system", VOICE_STYLE_NOTE))
+            note = VOICE_STYLE_NOTE
+            if caller_phone:
+                note += (f" The customer is calling from {caller_phone} — if they "
+                         "say 'this number' or 'the number I'm calling from', "
+                         "use that exact number.")
+            messages.append(("system", note))
         messages.append(("user", message))
         result = _agent.invoke({"messages": messages}, config)
 

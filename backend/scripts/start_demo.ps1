@@ -26,7 +26,10 @@ if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyCont
 
 Write-Host "2/4 Starting tunnel..." -ForegroundColor Cyan
 if (Test-Path $tunnelLog) { Remove-Item $tunnelLog -Force }
-Start-Process -FilePath $cloudflared -ArgumentList "tunnel", "--url", "http://localhost:8000" `
+# --protocol http2 = TCP instead of QUIC/UDP. Hard-won lesson: on slower
+# networks QUIC silently drops the call audio stream while small requests
+# still work — the agent goes "deaf" on real calls. TCP re-sends lost data.
+Start-Process -FilePath $cloudflared -ArgumentList "tunnel", "--protocol", "http2", "--url", "http://localhost:8000" `
     -RedirectStandardError $tunnelLog -WindowStyle Minimized
 $public = $null
 foreach ($i in 1..30) {

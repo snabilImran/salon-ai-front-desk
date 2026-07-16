@@ -78,11 +78,18 @@ async def incoming_call(request: Request):
             "Please add the Deepgram and Eleven Labs keys, then call again.</Say></Response>"
         )
     else:
+        # Caller ID: the agent can't see phone metadata, so when a customer
+        # says "book it on this number", we must hand it the actual number.
+        # Inbound calls: the human is 'From'; outbound API calls: 'To'.
+        form = await request.form()
+        direction = str(form.get("Direction", "inbound"))
+        human_number = str(form.get("To" if direction.startswith("outbound") else "From", ""))
         host = request.headers.get("host", "localhost:8000")
         twiml = (
             '<?xml version="1.0" encoding="UTF-8"?><Response><Connect>'
-            f'<Stream url="wss://{host}/voice/stream"/>'
-            "</Connect></Response>"
+            f'<Stream url="wss://{host}/voice/stream">'
+            f'<Parameter name="customer_phone" value="{human_number}"/>'
+            "</Stream></Connect></Response>"
         )
     return Response(content=twiml, media_type="application/xml")
 
@@ -98,6 +105,7 @@ async def voice_stream(ws: WebSocket) -> None:
     deepgram = AsyncDeepgramClient(api_key=DEEPGRAM_KEY)
     stream_sid: str | None = None
     call_sid: str = "unknown-call"
+    customer_phone: str = ""   # caller id, delivered via TwiML <Parameter>
     speaking = False   # is our audio currently playing to the caller?
     gen = 0            # turn generation — only the newest turn may speak
     sentence_parts: list[str] = []
@@ -161,7 +169,7 @@ async def voice_stream(ws: WebSocket) -> None:
         """words -> agent -> voice, with human-feel rules applied."""
         nonlocal speaking
         agent_task = asyncio.create_task(
-            asyncio.to_thread(agent.chat, user_text, call_sid, True)
+            asyncio.to_thread(agent.chat, user_text, call_sid, True, customer_phone)
         )
         done, _ = await asyncio.wait({agent_task}, timeout=FILLER_AFTER_SECONDS)
         if not done and gen == my_gen:
@@ -217,6 +225,11 @@ async def voice_stream(ws: WebSocket) -> None:
         endpointing=250,        # 250ms silence = "they finished a thought"
         smart_format=True,
         punctuate=True,
+        # Salon vocabulary boost: the Ears heard "Urban Facial" instead of
+        # "Herbal Facial" on a real call — keyterms tilt them toward our menu.
+        keyterm=["threading", "balayage", "keratin", "herbal facial",
+                 "brazilian", "waxing", "henna", "highlights", "blowout",
+                 "eyebrow", "manicure"],
     ) as ears:
         ears_task: asyncio.Task | None = None
         try:
@@ -227,7 +240,9 @@ async def voice_stream(ws: WebSocket) -> None:
                 if event == "start":
                     stream_sid = message["start"]["streamSid"]
                     call_sid = message["start"].get("callSid", stream_sid)
-                    print(f"[call] started: {call_sid}", flush=True)
+                    customer_phone = message["start"].get(
+                        "customParameters", {}).get("customer_phone", "")
+                    print(f"[call] started: {call_sid} customer={customer_phone}", flush=True)
                     ears_task = asyncio.create_task(listen_to_ears(ears))
                     speaking = True
                     await speak_cached(GREETING, gen)
