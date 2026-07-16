@@ -52,6 +52,15 @@ VOICE_READY = bool(DEEPGRAM_KEY and ELEVEN_KEY)
 # (SALON_FACTS), and the agent introduces specifics itself when asked.
 GREETING = "Thanks for calling! This is Grace, the salon's A I assistant. How can I help you today?"
 
+# Dead-air killer: if the agent needs tools (4-5s), the caller hears
+# silence and starts saying "hello?" — which then interrupts the answer.
+# Humans fill that silence ("hmm, let me check...") — so does Grace now.
+FILLER = "Let me check that for you, one moment."
+FILLER_AFTER_SECONDS = 1.2   # answers faster than this need no filler
+BARGE_IN_MIN_WORDS = 2       # "hello?" or a cough must not cut Grace off
+
+_audio_cache: dict[str, bytes] = {}  # pre-synthesized phrases (filler, greeting)
+
 
 # ---------- the front door: Twilio asks "what do I do with this call?" ----------
 
@@ -95,10 +104,16 @@ async def tts_ulaw(text: str) -> bytes:
         return r.content
 
 
-async def speak(ws: WebSocket, stream_sid: str, text: str) -> None:
+async def speak(ws: WebSocket, stream_sid: str, text: str, cache: bool = False) -> None:
     """Send spoken audio into the call, chunked, then a 'mark' so Twilio
-    tells us when the last chunk has actually been PLAYED to the caller."""
-    audio = await tts_ulaw(text)
+    tells us when the last chunk has actually been PLAYED to the caller.
+    cache=True: synthesize once, replay instantly forever (greeting/filler)."""
+    if cache and text in _audio_cache:
+        audio = _audio_cache[text]
+    else:
+        audio = await tts_ulaw(text)
+        if cache:
+            _audio_cache[text] = audio
     CHUNK = 4000  # ~half a second of ulaw@8k per websocket message
     for i in range(0, len(audio), CHUNK):
         await ws.send_json({
@@ -142,9 +157,17 @@ async def voice_stream(ws: WebSocket) -> None:
     ) as ears:
 
         async def handle_turn(user_text: str) -> None:
-            """One full relay-race lap: words → agent → voice."""
+            """One full relay-race lap: words → agent → voice.
+            If the agent is slow (tool calls), fill the silence like a human."""
             nonlocal speaking
-            answer = (await asyncio.to_thread(agent.chat, user_text, call_sid))["answer"]
+            agent_task = asyncio.create_task(
+                asyncio.to_thread(agent.chat, user_text, call_sid)
+            )
+            done, _ = await asyncio.wait({agent_task}, timeout=FILLER_AFTER_SECONDS)
+            if not done:
+                speaking = True
+                await speak(ws, stream_sid, FILLER, cache=True)
+            answer = (await agent_task)["answer"]
             speaking = True
             await speak(ws, stream_sid, answer)
 
@@ -155,8 +178,9 @@ async def voice_stream(ws: WebSocket) -> None:
                 kind = type(event).__name__
                 if kind == "ListenV1Results":
                     alt = event.channel.alternatives[0]
-                    if alt.transcript.strip() and speaking:
-                        # Caller talked over us — stop speaking instantly.
+                    if len(alt.transcript.split()) >= BARGE_IN_MIN_WORDS and speaking:
+                        # A real interruption (not a "hello?" or a cough) —
+                        # stop speaking instantly and listen.
                         await shut_up(ws, stream_sid)
                         speaking = False
                     if event.is_final and alt.transcript.strip():
@@ -179,7 +203,7 @@ async def voice_stream(ws: WebSocket) -> None:
                     print(f"[call] started: {call_sid}", flush=True)
                     ears_task = asyncio.create_task(listen_to_ears())
                     speaking = True
-                    await speak(ws, stream_sid, GREETING)
+                    await speak(ws, stream_sid, GREETING, cache=True)
 
                 elif event == "media":
                     # 20ms of caller audio → straight into Deepgram's ears
