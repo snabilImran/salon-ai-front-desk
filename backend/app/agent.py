@@ -211,8 +211,17 @@ def _confirmation_question(actions: list[dict]) -> str:
     return f"Just to confirm: I'm about to {' and '.join(parts)}. Shall I go ahead? (yes/no)"
 
 
-def chat(message: str, session_id: str) -> dict:
-    """One turn of conversation. Same session_id = same remembered chat."""
+VOICE_STYLE_NOTE = (
+    "The customer is on a live PHONE call. Speak like a warm human receptionist: "
+    "ONE short natural sentence (two only if truly needed). Never lists, never "
+    "formatting, never emojis. Say prices and times the way people say them out "
+    "loud. Don't repeat information the customer already heard this call."
+)
+
+
+def chat(message: str, session_id: str, voice: bool = False) -> dict:
+    """One turn of conversation. Same session_id = same remembered chat.
+    voice=True adds a spoken-style instruction (short, natural sentences)."""
     config = {
         "configurable": {"thread_id": session_id},
         "callbacks": _callbacks,
@@ -233,7 +242,11 @@ def chat(message: str, session_id: str) -> dict:
             }] * len(actions)
         result = _agent.invoke(Command(resume={"decisions": decisions}), config)
     else:
-        result = _agent.invoke({"messages": [("user", message)]}, config)
+        messages: list = []
+        if voice:
+            messages.append(("system", VOICE_STYLE_NOTE))
+        messages.append(("user", message))
+        result = _agent.invoke({"messages": messages}, config)
 
     # Did this run freeze at the gate? Then ask the customer instead of answering.
     if interrupts := result.get("__interrupt__"):

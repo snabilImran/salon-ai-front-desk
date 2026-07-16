@@ -1,33 +1,33 @@
-"""The Ears & Mouth — Phase 4: your AI answers a real phone call. 📞
+"""The Ears & Mouth — Phase 4: your AI answers a real phone call.
 
-ELI10: when someone calls the salon's Twilio number, this is the relay
-race that runs for EVERY sentence the caller says:
+ELI10: when someone calls the salon's Twilio number, this relay race
+runs for EVERY sentence the caller says:
 
-  caller's voice ──► Twilio (the phone company) streams the raw sound
-  to us over a websocket, in tiny base64 chunks, 50 per second
-       │
-       ▼
-  Deepgram (the EARS 👂) listens to the chunks as they arrive and
-  tells us the words — including "the speaker finished a sentence"
-       │
-       ▼
-  our EXISTING agent (brain + hands + confirmation gate — Phase 2,
-  unchanged!) decides what to say or do
-       │
-       ▼
-  ElevenLabs (the MOUTH 👄) turns the reply into speech, and we
-  stream it back through the same websocket into the caller's ear
+  caller's voice -> Twilio streams the sound to us over a websocket
+  -> Deepgram (the EARS) turns it into words as they're spoken
+  -> our existing agent (brain + hands + confirmation gate) decides
+  -> ElevenLabs (the MOUTH) speaks the reply back into the call
 
-Why a websocket and not normal requests? A phone call is a firehose,
-not a letter: audio flows continuously in BOTH directions at once.
+HUMAN-FEEL RULES (added after real-call feedback — "it's a robot!"):
 
-Barge-in: if the caller starts talking while the AI is speaking, we
-send Twilio a "clear" message — the AI instantly shuts up and listens.
-That one trick is what separates "demo" from "feels human".
+  1. ONE VOICE AT A TIME (turn generations): every new caller utterance
+     gets a generation number. Only the answer belonging to the LATEST
+     generation may reach the caller's ear — stale answers from earlier
+     questions are silently dropped instead of queuing into a monologue.
+  2. FILLERS ARE RARE AND VARIED: "one moment" only when the agent is
+     genuinely slow (tools), and the phrase rotates so it never sounds
+     like a broken record.
+  3. START SPEAKING EARLY: audio streams to the caller while ElevenLabs
+     is still generating the rest of the sentence (no more waiting for
+     the whole file).
+  4. SHORT SPOKEN SENTENCES: on the phone the agent is told to answer in
+     one natural sentence — nobody wants a paragraph read at them.
+  5. BARGE-IN, POLITELY TUNED: two or more words interrupt her instantly
+     (and cancel whatever she was about to say); a lone "okay" or a
+     cough does not cut her off.
 
-The phone number's audio format is mulaw at 8000 Hz — 1950s telephone
-quality (that's why phone calls sound like phone calls). Both Deepgram
-and ElevenLabs speak it natively, so we never convert audio ourselves.
+Telephone audio is mulaw at 8000 Hz; Deepgram and ElevenLabs both speak
+it natively, so we never convert audio ourselves.
 """
 
 import asyncio
@@ -45,21 +45,24 @@ router = APIRouter()
 
 DEEPGRAM_KEY = os.getenv("DEEPGRAM_API_KEY")
 ELEVEN_KEY = os.getenv("ELEVENLABS_API_KEY")
-ELEVEN_VOICE = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")  # "Rachel"
+ELEVEN_VOICE = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 VOICE_READY = bool(DEEPGRAM_KEY and ELEVEN_KEY)
 
 # Generic on purpose: the salon's real name lives in the knowledge base
 # (SALON_FACTS), and the agent introduces specifics itself when asked.
-GREETING = "Thanks for calling! This is Grace, the salon's A I assistant. How can I help you today?"
+GREETING = "Thanks for calling! This is Grace, the salon's assistant. How can I help you today?"
 
-# Dead-air killer: if the agent needs tools (4-5s), the caller hears
-# silence and starts saying "hello?" — which then interrupts the answer.
-# Humans fill that silence ("hmm, let me check...") — so does Grace now.
-FILLER = "Let me check that for you, one moment."
-FILLER_AFTER_SECONDS = 1.2   # answers faster than this need no filler
-BARGE_IN_MIN_WORDS = 2       # "hello?" or a cough must not cut Grace off
+# Fillers: only for genuinely slow turns, rotating so it never repeats.
+FILLERS = [
+    "One moment please.",
+    "Let me check that for you.",
+    "Just a second.",
+    "Sure, checking now.",
+]
+FILLER_AFTER_SECONDS = 2.0   # fast answers (most of them) get NO filler
+BARGE_IN_MIN_WORDS = 2       # "okay" or a cough must not cut her off
 
-_audio_cache: dict[str, bytes] = {}  # pre-synthesized phrases (filler, greeting)
+_audio_cache: dict[str, bytes] = {}  # pre-synthesized phrases (greeting, fillers)
 
 
 # ---------- the front door: Twilio asks "what do I do with this call?" ----------
@@ -69,8 +72,6 @@ async def incoming_call(request: Request):
     """Twilio hits this URL the moment someone dials our number.
     We answer with TwiML — Twilio's little XML instruction language."""
     if not VOICE_READY:
-        # Graceful fallback using Twilio's own robot voice: prove the wiring
-        # works even before Deepgram/ElevenLabs keys are configured.
         twiml = (
             '<?xml version="1.0" encoding="UTF-8"?><Response>'
             "<Say>The voice agent is not fully configured yet. "
@@ -86,111 +87,126 @@ async def incoming_call(request: Request):
     return Response(content=twiml, media_type="application/xml")
 
 
-# ---------- the Mouth: text → telephone audio ----------
-
-async def tts_ulaw(text: str) -> bytes:
-    """ElevenLabs text-to-speech, straight in telephone format (ulaw 8kHz).
-    eleven_flash_v2_5 is their low-latency model — voice quality slightly
-    below their flagship, but FAST, which matters more on a phone call."""
-    async with httpx.AsyncClient() as hx:
-        r = await hx.post(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}/stream",
-            params={"output_format": "ulaw_8000"},
-            headers={"xi-api-key": ELEVEN_KEY},
-            json={"text": text, "model_id": "eleven_flash_v2_5"},
-            timeout=60,
-        )
-        r.raise_for_status()
-        return r.content
-
-
-async def speak(ws: WebSocket, stream_sid: str, text: str, cache: bool = False) -> None:
-    """Send spoken audio into the call, chunked, then a 'mark' so Twilio
-    tells us when the last chunk has actually been PLAYED to the caller.
-    cache=True: synthesize once, replay instantly forever (greeting/filler)."""
-    if cache and text in _audio_cache:
-        audio = _audio_cache[text]
-    else:
-        audio = await tts_ulaw(text)
-        if cache:
-            _audio_cache[text] = audio
-    CHUNK = 4000  # ~half a second of ulaw@8k per websocket message
-    for i in range(0, len(audio), CHUNK):
-        await ws.send_json({
-            "event": "media",
-            "streamSid": stream_sid,
-            "media": {"payload": base64.b64encode(audio[i:i + CHUNK]).decode()},
-        })
-    await ws.send_json({
-        "event": "mark", "streamSid": stream_sid, "mark": {"name": "done-speaking"},
-    })
-
-
-async def shut_up(ws: WebSocket, stream_sid: str) -> None:
-    """Barge-in: caller interrupted — clear all queued audio immediately."""
-    await ws.send_json({"event": "clear", "streamSid": stream_sid})
-
-
-# ---------- the call loop: Ears + Brain + Mouth working together ----------
+# ---------- the call loop ----------
 
 @router.websocket("/voice/stream")
 async def voice_stream(ws: WebSocket) -> None:
     await ws.accept()
 
-    from deepgram import AsyncDeepgramClient  # import here: only needed on calls
+    from deepgram import AsyncDeepgramClient  # only needed on calls
 
     deepgram = AsyncDeepgramClient(api_key=DEEPGRAM_KEY)
     stream_sid: str | None = None
     call_sid: str = "unknown-call"
-    speaking = False        # is our audio currently playing to the caller?
+    speaking = False   # is our audio currently playing to the caller?
+    gen = 0            # turn generation — only the newest turn may speak
     sentence_parts: list[str] = []
+
+    # ----- the Mouth -----
+
+    async def send_audio(audio_iter, my_gen: int) -> None:
+        """Forward audio chunks into the call, aborting instantly if the
+        conversation has moved on (gen changed = caller interrupted)."""
+        async for chunk in audio_iter:
+            if gen != my_gen:
+                return  # stale — stop feeding Twilio's buffer immediately
+            await ws.send_json({
+                "event": "media",
+                "streamSid": stream_sid,
+                "media": {"payload": base64.b64encode(chunk).decode()},
+            })
+        await ws.send_json({
+            "event": "mark", "streamSid": stream_sid, "mark": {"name": "done"},
+        })
+
+    async def speak_cached(text: str, my_gen: int) -> None:
+        """Instant playback for pre-synthesized phrases (greeting, fillers)."""
+        if text not in _audio_cache:
+            async with httpx.AsyncClient() as hx:
+                r = await hx.post(
+                    f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}/stream",
+                    params={"output_format": "ulaw_8000"},
+                    headers={"xi-api-key": ELEVEN_KEY},
+                    json={"text": text, "model_id": "eleven_flash_v2_5"},
+                    timeout=60,
+                )
+                r.raise_for_status()
+                _audio_cache[text] = r.content
+
+        async def chunks():
+            audio = _audio_cache[text]
+            for i in range(0, len(audio), 4000):
+                yield audio[i:i + 4000]
+
+        await send_audio(chunks(), my_gen)
+
+    async def speak_streaming(text: str, my_gen: int) -> None:
+        """Real answers: stream audio to the caller WHILE ElevenLabs is
+        still generating it — she starts talking much sooner."""
+        async with httpx.AsyncClient() as hx:
+            async with hx.stream(
+                "POST",
+                f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}/stream",
+                params={"output_format": "ulaw_8000"},
+                headers={"xi-api-key": ELEVEN_KEY},
+                json={"text": text, "model_id": "eleven_flash_v2_5"},
+                timeout=60,
+            ) as r:
+                r.raise_for_status()
+                await send_audio(r.aiter_bytes(4000), my_gen)
+
+    # ----- the Brain -----
+
+    async def handle_turn(user_text: str, my_gen: int) -> None:
+        """words -> agent -> voice, with human-feel rules applied."""
+        nonlocal speaking
+        agent_task = asyncio.create_task(
+            asyncio.to_thread(agent.chat, user_text, call_sid, True)
+        )
+        done, _ = await asyncio.wait({agent_task}, timeout=FILLER_AFTER_SECONDS)
+        if not done and gen == my_gen:
+            speaking = True
+            await speak_cached(FILLERS[my_gen % len(FILLERS)], my_gen)
+        answer = (await agent_task)["answer"]
+        if gen != my_gen:
+            return  # the caller has moved on — drop this stale answer
+        speaking = True
+        await speak_streaming(answer, my_gen)
+
+    # ----- the Ears -----
+
+    async def listen_to_ears(ears) -> None:
+        nonlocal speaking, sentence_parts, gen
+        async for event in ears:
+            if type(event).__name__ != "ListenV1Results":
+                continue
+            alt = event.channel.alternatives[0]
+            if speaking and len(alt.transcript.split()) >= BARGE_IN_MIN_WORDS:
+                # Real interruption: silence her AND invalidate pending speech.
+                gen += 1
+                await ws.send_json({"event": "clear", "streamSid": stream_sid})
+                speaking = False
+            if event.is_final and alt.transcript.strip():
+                sentence_parts.append(alt.transcript)
+            if event.speech_final and sentence_parts:
+                user_text = " ".join(sentence_parts).strip()
+                sentence_parts = []
+                gen += 1  # this utterance owns the conversation now
+                print(f"  CALLER: {user_text}", flush=True)
+                asyncio.create_task(handle_turn(user_text, gen))
+
+    # ----- Twilio protocol pump -----
 
     async with deepgram.listen.v1.connect(
         model="nova-3",
-        encoding="mulaw",       # telephone audio format, exactly as Twilio sends it
+        encoding="mulaw",
         sample_rate=8000,
         channels=1,
-        interim_results=True,   # words arrive WHILE the caller speaks (for barge-in)
-        endpointing=300,        # 300ms of silence = "they finished a thought"
+        interim_results=True,   # words arrive WHILE the caller speaks (barge-in)
+        endpointing=300,        # 300ms silence = "they finished a thought"
         smart_format=True,
         punctuate=True,
     ) as ears:
-
-        async def handle_turn(user_text: str) -> None:
-            """One full relay-race lap: words → agent → voice.
-            If the agent is slow (tool calls), fill the silence like a human."""
-            nonlocal speaking
-            agent_task = asyncio.create_task(
-                asyncio.to_thread(agent.chat, user_text, call_sid)
-            )
-            done, _ = await asyncio.wait({agent_task}, timeout=FILLER_AFTER_SECONDS)
-            if not done:
-                speaking = True
-                await speak(ws, stream_sid, FILLER, cache=True)
-            answer = (await agent_task)["answer"]
-            speaking = True
-            await speak(ws, stream_sid, answer)
-
-        async def listen_to_ears() -> None:
-            """React to everything Deepgram tells us about the caller's speech."""
-            nonlocal speaking, sentence_parts
-            async for event in ears:
-                kind = type(event).__name__
-                if kind == "ListenV1Results":
-                    alt = event.channel.alternatives[0]
-                    if len(alt.transcript.split()) >= BARGE_IN_MIN_WORDS and speaking:
-                        # A real interruption (not a "hello?" or a cough) —
-                        # stop speaking instantly and listen.
-                        await shut_up(ws, stream_sid)
-                        speaking = False
-                    if event.is_final and alt.transcript.strip():
-                        sentence_parts.append(alt.transcript)
-                    if event.speech_final and sentence_parts:
-                        user_text = " ".join(sentence_parts).strip()
-                        sentence_parts = []
-                        print(f"  CALLER: {user_text}", flush=True)
-                        asyncio.create_task(handle_turn(user_text))
-
         ears_task: asyncio.Task | None = None
         try:
             while True:
@@ -201,12 +217,11 @@ async def voice_stream(ws: WebSocket) -> None:
                     stream_sid = message["start"]["streamSid"]
                     call_sid = message["start"].get("callSid", stream_sid)
                     print(f"[call] started: {call_sid}", flush=True)
-                    ears_task = asyncio.create_task(listen_to_ears())
+                    ears_task = asyncio.create_task(listen_to_ears(ears))
                     speaking = True
-                    await speak(ws, stream_sid, GREETING, cache=True)
+                    await speak_cached(GREETING, gen)
 
                 elif event == "media":
-                    # 20ms of caller audio → straight into Deepgram's ears
                     await ears.send_media(base64.b64decode(message["media"]["payload"]))
 
                 elif event == "mark":
