@@ -28,10 +28,10 @@ from . import booking
 # Server name follows the MCP convention: {service}_mcp
 mcp = FastMCP("salon_booking_mcp")
 
-DATE_DESC = "Date in YYYY-MM-DD format, e.g. '2026-07-14'. The salon is closed on Mondays."
+DATE_DESC = "Date in YYYY-MM-DD format, e.g. '2026-07-14'. The salon is closed on Sundays."
 SERVICE_DESC = (
-    "Service name, e.g. 'Gel Manicure', 'Balayage'. Partial names are matched "
-    "forgivingly ('gel' finds 'Gel Manicure'). Use salon_list_services to see all options."
+    "Service name, e.g. 'Eyebrow Threading', 'Balayage'. Partial names are matched "
+    "forgivingly ('threading' finds 'Eyebrow Threading'). Use salon_list_services to see all options."
 )
 
 

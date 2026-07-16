@@ -26,57 +26,81 @@ from pathlib import Path
 
 DB_FILE = Path(__file__).parent.parent / "data" / "salon.db"
 
-# Salon opening hours, from faq.md — minutes since midnight (9:00 = 540).
-# Keeping this identical to what the RAG brain says matters: an agent that
-# BOOKS outside the hours it TELLS customers looks broken.
+# Salon opening hours — minutes since midnight (10:00 = 600).
+# MUST match what the knowledge base says (crawled contact page): an agent
+# that BOOKS outside the hours it TELLS customers looks broken.
+# Wakeup Beauty Salon: Mon-Fri 10-6, Sat 10-5, Sun closed.
 OPENING_HOURS = {
-    "Mon": None,          # closed
-    "Tue": (540, 1140),   # 9:00 – 19:00
-    "Wed": (540, 1140),
-    "Thu": (540, 1140),
-    "Fri": (540, 1140),
-    "Sat": (540, 1020),   # 9:00 – 17:00
-    "Sun": (600, 960),    # 10:00 – 16:00
+    "Mon": (600, 1080),   # 10:00 – 18:00
+    "Tue": (600, 1080),
+    "Wed": (600, 1080),
+    "Thu": (600, 1080),
+    "Fri": (600, 1080),
+    "Sat": (600, 1020),   # 10:00 – 17:00
+    "Sun": None,          # closed
 }
 SLOT_MINUTES = 30  # customers can book on every half hour
 
 # name, duration_min, price_from, needs_deposit, needs_patch_test
+# Real menu from the crawled Wakeup Beauty Salon price list. Durations are
+# sensible industry estimates (the website lists prices only) — a real
+# client would confirm these in onboarding.
 SERVICES = [
-    ("Women's Haircut & Style", 60, 55, False, False),
-    ("Men's Haircut", 30, 30, False, False),
-    ("Kids' Haircut", 30, 22, False, False),
-    ("Blowout / Blow-Dry Style", 45, 40, False, False),
-    ("Root Retouch Color", 90, 75, False, True),
-    ("All-Over Color", 120, 95, False, True),
-    ("Partial Highlights", 120, 110, False, True),
-    ("Full Highlights", 165, 150, False, True),
-    ("Balayage", 180, 185, False, True),
-    ("Keratin Smoothing Treatment", 150, 250, True, False),  # ≥$200 → deposit
-    ("Classic Facial", 60, 85, False, False),
-    ("Anti-Aging Facial", 75, 120, False, False),
-    ("Classic Manicure", 45, 28, False, False),
-    ("Gel Manicure", 60, 45, False, False),
-    ("Classic Pedicure", 60, 40, False, False),
-    ("Eyebrow Waxing", 15, 18, False, False),
-    ("Full Face Waxing", 30, 45, False, False),
-    ("Classic Lash Extensions", 120, 130, True, True),
-    ("Volume Lash Extensions", 150, 180, True, False),
+    # Threading
+    ("Eyebrow Threading", 15, 12, False, False),
+    ("Upper Lip Threading", 10, 6, False, False),
+    ("Full Face Threading", 30, 33, False, False),
+    # Waxing
+    ("Eyebrow Waxing", 15, 16, False, False),
+    ("Full Face Waxing", 30, 38, False, False),
+    ("Under Arms Waxing", 15, 20, False, False),
+    ("Full Arms Waxing", 30, 46, False, False),
+    ("Full Legs Waxing", 45, 55, False, False),
+    ("Regular Bikini Wax", 30, 35, False, False),
+    ("Full Brazilian Wax", 45, 55, False, False),
+    ("Full Back Wax", 30, 50, False, False),
+    # Hair
+    ("Shampoo And Cut", 45, 50, False, False),
+    ("Shampoo Cut And Style", 60, 60, False, False),
+    ("Shampoo And Blowout", 45, 50, False, False),
+    ("Hair Styling", 60, 70, False, False),
+    ("Deep Conditioning Treatment", 45, 65, False, False),
+    ("Keratin Treatment", 150, 240, True, False),   # ≥$200 → deposit
+    # Hair color (dyes → patch test)
+    ("Root Touch Up", 90, 75, False, True),
+    ("Full Color", 120, 80, False, True),
+    ("Partial Highlights", 120, 120, False, True),
+    ("Full Highlights", 150, 150, False, True),
+    ("Balayage", 180, 180, False, True),
+    # Skin care
+    ("One Hour Dermatological Facial", 60, 70, False, False),
+    ("One Hour Herbal Facial", 60, 75, False, False),
+    ("Thirty Minute Mini Facial", 30, 45, False, False),
+    ("Eyebrow Henna Tint", 30, 30, False, True),
+    ("Eyelash Tint", 30, 40, False, True),
+    ("Eyelash Lift", 60, 50, False, False),
+    # Henna
+    ("Henna Tattoo", 30, 20, False, False),
 ]
 
-# name, workdays, services they can perform — mirrors staff.md
+_HAIR = ["Shampoo And Cut", "Shampoo Cut And Style", "Shampoo And Blowout",
+         "Hair Styling", "Deep Conditioning Treatment", "Keratin Treatment",
+         "Root Touch Up", "Full Color", "Partial Highlights", "Full Highlights",
+         "Balayage"]
+_BEAUTY = ["Eyebrow Threading", "Upper Lip Threading", "Full Face Threading",
+           "Eyebrow Waxing", "Full Face Waxing", "Under Arms Waxing",
+           "Full Arms Waxing", "Full Legs Waxing", "Regular Bikini Wax",
+           "Full Brazilian Wax", "Full Back Wax",
+           "One Hour Dermatological Facial", "One Hour Herbal Facial",
+           "Thirty Minute Mini Facial", "Eyebrow Henna Tint", "Eyelash Tint",
+           "Eyelash Lift", "Henna Tattoo"]
+
+# Placeholder team (the website doesn't list staff — a real client would
+# provide names/schedules at onboarding; swap these then).
 STYLISTS = [
-    ("Amara Silva", "Tue,Wed,Thu,Fri,Sat",
-     ["Women's Haircut & Style", "Root Retouch Color", "All-Over Color",
-      "Partial Highlights", "Full Highlights", "Balayage"]),
-    ("Jenny Park", "Wed,Thu,Fri,Sat,Sun",
-     ["Women's Haircut & Style", "Men's Haircut", "Kids' Haircut",
-      "Blowout / Blow-Dry Style", "Keratin Smoothing Treatment"]),
-    ("Rosa Delgado", "Tue,Wed,Thu,Fri,Sat",
-     ["Classic Facial", "Anti-Aging Facial", "Eyebrow Waxing", "Full Face Waxing"]),
-    ("Mai Tran", "Tue,Wed,Thu,Fri,Sat,Sun",
-     ["Classic Manicure", "Gel Manicure", "Classic Pedicure"]),
-    ("Leila Haddad", "Thu,Fri,Sat,Sun",
-     ["Classic Lash Extensions", "Volume Lash Extensions"]),
+    ("Mia", "Mon,Tue,Wed,Thu,Fri,Sat", _HAIR),
+    ("Zara", "Mon,Tue,Wed,Thu,Fri,Sat", _BEAUTY),
+    ("Ayla", "Wed,Thu,Fri,Sat", _BEAUTY),
 ]
 
 

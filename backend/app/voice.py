@@ -125,7 +125,7 @@ async def voice_stream(ws: WebSocket) -> None:
             async with httpx.AsyncClient() as hx:
                 r = await hx.post(
                     f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}/stream",
-                    params={"output_format": "ulaw_8000"},
+                    params={"output_format": "ulaw_8000", "optimize_streaming_latency": 3},
                     headers={"xi-api-key": ELEVEN_KEY},
                     json={"text": text, "model_id": "eleven_flash_v2_5"},
                     timeout=60,
@@ -147,7 +147,7 @@ async def voice_stream(ws: WebSocket) -> None:
             async with hx.stream(
                 "POST",
                 f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}/stream",
-                params={"output_format": "ulaw_8000"},
+                params={"output_format": "ulaw_8000", "optimize_streaming_latency": 3},
                 headers={"xi-api-key": ELEVEN_KEY},
                 json={"text": text, "model_id": "eleven_flash_v2_5"},
                 timeout=60,
@@ -203,7 +203,7 @@ async def voice_stream(ws: WebSocket) -> None:
         sample_rate=8000,
         channels=1,
         interim_results=True,   # words arrive WHILE the caller speaks (barge-in)
-        endpointing=300,        # 300ms silence = "they finished a thought"
+        endpointing=250,        # 250ms silence = "they finished a thought"
         smart_format=True,
         punctuate=True,
     ) as ears:
