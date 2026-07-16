@@ -233,7 +233,10 @@ async def voice_stream(ws: WebSocket) -> None:
                     await speak_cached(GREETING, gen)
 
                 elif event == "media":
-                    await ears.send_media(base64.b64decode(message["media"]["payload"]))
+                    # Only the caller's audio goes to the Ears (defensive:
+                    # some stream configs also deliver our own outbound track)
+                    if message["media"].get("track", "inbound") == "inbound":
+                        await ears.send_media(base64.b64decode(message["media"]["payload"]))
 
                 elif event == "mark":
                     speaking = False  # our audio finished playing
