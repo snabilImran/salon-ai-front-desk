@@ -64,13 +64,27 @@ can use. Salon use case: new-client intake forms, allergy/patch-test consent for
 Stack: AWS Textract (or free Tesseract), confidence scores, human review queue for
 low-confidence reads. ⚠️ Allergy data is legally "special" — we design consent in from day 1.
 
-## Phase 4 — Ears & Mouth (Voice) ← WE ARE HERE (next up)
+## Phase 4 — Ears & Mouth (Voice) ✅ DONE
+Proven on real calls: Twilio Media Streams + Deepgram nova-3 + our agent +
+ElevenLabs streaming TTS. Turn generations (no stale-answer monologues),
+rotating fillers + keep-alive, tuned barge-in, caller-ID injection, keyterm
+boost. 6-minute live call completed a full voice booking with the spoken
+confirmation gate. Ops lesson: cloudflared quick tunnels need --protocol
+http2 (QUIC drops call audio on slow networks); scripts/start_demo.ps1 +
+scripts/call_demo.py = self-serve demo kit. Remaining polish: token
+streaming toward <1.5s turns.
 The showpiece. Caller speaks → **ASR/STT** (Deepgram) turns speech to text → our agent
 (brain + hands) decides → **TTS** (ElevenLabs/Cartesia) turns the reply into a voice →
 **Twilio** carries the phone call. Orchestrated with **Pipecat or LiveKit** so the caller
 can interrupt the AI mid-sentence (barge-in) and each turn stays under ~1.5s.
 
-## Phase 5 — Memory at Scale
+## Phase 5 — Memory at Scale ✅ DONE (lite)
+analytics.py + /api/analytics + /admin/analytics dashboard: KPI tiles
+(bookings, forms, texts, AI conversations, AI cost), bookings-per-day chart,
+upcoming appointments, top services, Langfuse daily usage. All computed from
+data the system already produces (salon.db + outbox + Langfuse metrics API).
+
+## OLD Phase 5 notes (original plan)
 Every call transcript and booking gets processed into analytics tables.
 Dashboard: calls answered, bookings made, most-asked questions. Stack: Postgres + Metabase/Streamlit.
 
