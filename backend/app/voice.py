@@ -176,24 +176,35 @@ async def voice_stream(ws: WebSocket) -> None:
     # ----- the Ears -----
 
     async def listen_to_ears(ears) -> None:
+        # Background tasks swallow their own crashes — without the
+        # try/except+prints below, a dead ear looks identical to silence.
         nonlocal speaking, sentence_parts, gen
-        async for event in ears:
-            if type(event).__name__ != "ListenV1Results":
-                continue
-            alt = event.channel.alternatives[0]
-            if speaking and len(alt.transcript.split()) >= BARGE_IN_MIN_WORDS:
-                # Real interruption: silence her AND invalidate pending speech.
-                gen += 1
-                await ws.send_json({"event": "clear", "streamSid": stream_sid})
-                speaking = False
-            if event.is_final and alt.transcript.strip():
-                sentence_parts.append(alt.transcript)
-            if event.speech_final and sentence_parts:
-                user_text = " ".join(sentence_parts).strip()
-                sentence_parts = []
-                gen += 1  # this utterance owns the conversation now
-                print(f"  CALLER: {user_text}", flush=True)
-                asyncio.create_task(handle_turn(user_text, gen))
+        events_seen = 0
+        try:
+            async for event in ears:
+                events_seen += 1
+                if events_seen <= 3:
+                    print(f"[ears] event {events_seen}: {type(event).__name__}", flush=True)
+                if type(event).__name__ != "ListenV1Results":
+                    continue
+                alt = event.channel.alternatives[0]
+                if speaking and len(alt.transcript.split()) >= BARGE_IN_MIN_WORDS:
+                    # Real interruption: silence her AND invalidate pending speech.
+                    gen += 1
+                    await ws.send_json({"event": "clear", "streamSid": stream_sid})
+                    speaking = False
+                if event.is_final and alt.transcript.strip():
+                    sentence_parts.append(alt.transcript)
+                if event.speech_final and sentence_parts:
+                    user_text = " ".join(sentence_parts).strip()
+                    sentence_parts = []
+                    gen += 1  # this utterance owns the conversation now
+                    print(f"  CALLER: {user_text}", flush=True)
+                    asyncio.create_task(handle_turn(user_text, gen))
+        except Exception as e:
+            print(f"[ears] CRASHED: {type(e).__name__}: {e}", flush=True)
+        finally:
+            print(f"[ears] stream closed after {events_seen} events", flush=True)
 
     # ----- Twilio protocol pump -----
 
