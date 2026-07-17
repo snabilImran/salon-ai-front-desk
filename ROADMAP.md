@@ -88,7 +88,14 @@ data the system already produces (salon.db + outbox + Langfuse metrics API).
 Every call transcript and booking gets processed into analytics tables.
 Dashboard: calls answered, bookings made, most-asked questions. Stack: Postgres + Metabase/Streamlit.
 
-## Phase 6 — Observability
+## Phase 6 — Observability ✅ DONE
+Langfuse has traced every turn since day 2 (sessions, tags, costs, retrieval
+spans). Completed with: 👍👎 feedback in the widget → session scores via
+/api/feedback, and scripts/score_conversations.py — an LLM-as-judge that
+grades real conversations (helpfulness/resolution/tone) and writes scores
+back onto traces. First real call scored 0.92/0.89/0.95.
+
+## OLD Phase 6 notes (original plan)
 **Langfuse** records every agent run like a flight recorder: what came in, which tools
 fired, what went out, how long it took, what it cost. This is how you debug an AI.
 
