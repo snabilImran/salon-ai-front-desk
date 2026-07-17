@@ -256,7 +256,7 @@ async def voice_stream(ws: WebSocket) -> None:
         sample_rate=8000,
         channels=1,
         interim_results=True,   # words arrive WHILE the caller speaks (barge-in)
-        endpointing=250,        # 250ms silence = "they finished a thought"
+        endpointing=200,        # 200ms silence = "they finished a thought"
         smart_format=True,
         punctuate=True,
         # Salon vocabulary boost: the Ears heard "Urban Facial" instead of

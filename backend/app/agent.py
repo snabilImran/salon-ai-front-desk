@@ -82,6 +82,21 @@ def book_appointment(service: str, date: str, time: str, customer_name: str,
 
 
 @tool
+def find_booking(customer_phone: str) -> dict:
+    """Look up the customer's ACTIVE bookings by phone number. Use this the
+    moment someone wants to cancel/change 'my appointment' — on phone calls
+    use the caller-ID number WITHOUT asking for it. Returns the booking ids
+    that cancel_appointment needs. If several bookings match, read them out
+    and ask which one they mean."""
+    bookings = booking.find_bookings(customer_phone)
+    if not bookings:
+        return {"found": False,
+                "hint": "No active bookings for that number. Ask if they booked "
+                        "with a different number."}
+    return {"found": True, "bookings": bookings}
+
+
+@tool
 def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
     """Cancel an existing booking. Needs the booking id and the phone number
     used to book (identity check) — REUSE both from this conversation when
@@ -91,7 +106,7 @@ def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
 
 
 TOOLS = [search_salon_knowledge, list_services, check_availability,
-         book_appointment, cancel_appointment]
+         book_appointment, find_booking, cancel_appointment]
 
 
 def _system_prompt() -> str:
@@ -133,11 +148,16 @@ BOOKING RULES (follow strictly):
    step anyway, so the customer can still correct it.
 6. After booking, give the customer their booking id and mention any notes
    (deposit, patch test) from the tool result.
-7. To cancel you need the booking id and the phone number used to book — reuse
-   them from this conversation when known (rule 5 applies here too).
+7. To cancel: call find_booking with the customer's phone number FIRST (on a
+   phone call, use the caller-ID number without asking for it). Never ask for
+   a booking id — look it up. Then cancel with the id it returns.
 8. If a tool fails twice in a row, apologize and hand off: offer the phone
    number from SALON FACTS if there is one, otherwise say a team member
    will follow up shortly.
+9. HONESTY ABOUT WORK: you have NO background tasks. NEVER say "I'm checking"
+   or "please hold on" unless you are calling a tool in THIS same turn. If you
+   cannot do something, say so immediately and offer what you CAN do. Saying
+   "still checking" while doing nothing is the worst possible behavior.
 
 STYLE: warm, short (1–3 sentences per reply), like a great front-desk person.
 Proactively mention patch-test/deposit requirements when relevant."""
@@ -185,14 +205,16 @@ _pending_gate: dict[str, list[dict]] = {}
 _confirm_classifier = ChatOpenAI(model=AGENT_MODEL, temperature=0)
 
 
-def _confirms(message: str) -> bool:
-    """Did the customer say yes? We ask a tiny LLM instead of keyword-matching,
-    so 'yep go ahead', 'haan please', and 'actually make it 3pm' all get read
-    correctly. Ambiguous → NO (never execute on a maybe)."""
+def _confirms(message: str, question: str) -> bool:
+    """Did the customer say yes TO THE PENDING QUESTION? The judge must know
+    what was asked: 'yes, cancel it please' means PROCEED when the pending
+    action IS a cancellation — without context the word 'cancel' reads as
+    abort. Ambiguous → NO (never execute on a maybe)."""
     verdict = _confirm_classifier.invoke([
-        ("system", "A salon customer was just asked to confirm a pending booking action "
-                   "(yes/no). Does their reply clearly mean YES, proceed? "
-                   "Answer with exactly one word: YES or NO. If ambiguous, answer NO."),
+        ("system", f"A salon customer was just asked: {question!r}\n"
+                   "Does their reply mean YES — go ahead and perform that exact "
+                   "pending action? Answer with exactly one word: YES or NO. "
+                   "If ambiguous, answer NO."),
         ("user", message),
     ]).content.strip().upper()
     return verdict.startswith("YES")
@@ -283,8 +305,9 @@ def chat_stream(message: str, session_id: str, caller_phone: str | None = None):
                     buffer = buffer[cut + 2:]
 
     if interrupt_actions is not None:
-        _pending_gate[session_id] = interrupt_actions
-        yield _confirmation_question(interrupt_actions)
+        question = _confirmation_question(interrupt_actions)
+        _pending_gate[session_id] = {"actions": interrupt_actions, "question": question}
+        yield question
     elif buffer.strip():
         yield buffer.strip()
 
@@ -303,8 +326,9 @@ def chat(message: str, session_id: str, voice: bool = False,
 
     if session_id in _pending_gate:
         # The graph is frozen at the gate — this message is the verdict.
-        actions = _pending_gate.pop(session_id)
-        if _confirms(message):
+        pending = _pending_gate.pop(session_id)
+        actions, question = pending["actions"], pending["question"]
+        if _confirms(message, question):
             decisions = [{"type": "approve"}] * len(actions)
         else:
             decisions = [{
@@ -315,20 +339,24 @@ def chat(message: str, session_id: str, voice: bool = False,
         result = _agent.invoke(Command(resume={"decisions": decisions}), config)
     else:
         messages: list = []
+        note_parts: list[str] = []
         if voice:
-            note = VOICE_STYLE_NOTE
-            if caller_phone:
-                note += (f" The customer is calling from {caller_phone} — if they "
-                         "say 'this number' or 'the number I'm calling from', "
-                         "use that exact number.")
-            messages.append(("system", note))
+            note_parts.append(VOICE_STYLE_NOTE)
+        if caller_phone:
+            note_parts.append(
+                f"The customer's phone number (caller ID) is {caller_phone} — "
+                "use it for 'this number', and for find_booking lookups, "
+                "without asking them to repeat it.")
+        if note_parts:
+            messages.append(("system", " ".join(note_parts)))
         messages.append(("user", message))
         result = _agent.invoke({"messages": messages}, config)
 
     # Did this run freeze at the gate? Then ask the customer instead of answering.
     if interrupts := result.get("__interrupt__"):
         actions = interrupts[0].value["action_requests"]
-        _pending_gate[session_id] = actions
+        question = _confirmation_question(actions)
+        _pending_gate[session_id] = {"actions": actions, "question": question}
         return {"answer": _confirmation_question(actions), "sources": []}
 
     return {"answer": result["messages"][-1].content, "sources": []}

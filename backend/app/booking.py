@@ -303,6 +303,35 @@ def book_appointment(service: str, date: str, time: str, customer_name: str,
     return receipt
 
 
+def _digits(s: str) -> str:
+    return "".join(ch for ch in s if ch.isdigit())
+
+
+def find_bookings(customer_phone: str) -> list[dict]:
+    """Active bookings for a phone number — so 'cancel my appointment, use
+    this number' works without the customer memorizing a booking ID.
+    Phone matching is forgiving: '+92 327...' and '0327...' both match."""
+    ensure_db()
+    target = _digits(customer_phone)[-10:]
+    if not target:
+        return []
+    out = []
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT a.id, a.customer_name, a.customer_phone, a.date, a.start_min, "
+            "s.name AS service, st.name AS stylist FROM appointments a "
+            "JOIN services s ON s.id = a.service_id "
+            "JOIN stylists st ON st.id = a.stylist_id "
+            "WHERE a.status = 'booked' ORDER BY a.date, a.start_min").fetchall()
+    for r in rows:
+        stored = _digits(r["customer_phone"])[-10:]
+        if stored and (stored == target or stored.endswith(target) or target.endswith(stored)):
+            out.append({"booking_id": r["id"], "customer_name": r["customer_name"],
+                        "service": r["service"], "stylist": r["stylist"],
+                        "date": r["date"], "time": _to_hhmm(r["start_min"])})
+    return out
+
+
 def cancel_appointment(booking_id: int, customer_phone: str) -> dict:
     """Cancel a booking. The phone number must match the one used to book —
     a simple identity check so strangers can't cancel your appointment."""

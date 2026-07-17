@@ -51,7 +51,8 @@ app.include_router(voice.router)
 
 class ChatRequest(BaseModel):
     message: str
-    session_id: str | None = None  # conversation memory key + Langfuse session
+    session_id: str | None = None    # conversation memory key + Langfuse session
+    caller_phone: str | None = None  # optional caller identity for lookups
 
 
 @app.get("/api/health")
@@ -73,7 +74,8 @@ def chat(request: ChatRequest):
     """The full agent: RAG brain + booking hands + conversation memory."""
     # No session_id → no memory to key on; treat each message independently
     session = request.session_id or "one-off"
-    return agent.chat(request.message, session_id=session)
+    return agent.chat(request.message, session_id=session,
+                      caller_phone=request.caller_phone)
 
 
 @app.post("/api/ask")
