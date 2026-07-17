@@ -80,6 +80,14 @@ def search(question_embedding: list[float], top_k: int = 4) -> list[tuple[Chunk,
     return [(Chunk(**hit.payload), hit.score) for hit in hits]
 
 
+def collection_ready() -> bool:
+    """Does the knowledge index exist yet? (Used by startup self-healing.)"""
+    try:
+        return _get_client().collection_exists(COLLECTION)
+    except RuntimeError:
+        return True  # folder locked by another process — that one manages it
+
+
 def close() -> None:
     """Release the local-mode folder lock (scripts should call this at exit)."""
     global _client

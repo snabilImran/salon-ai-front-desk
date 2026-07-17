@@ -6,6 +6,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { API } from "@/lib/api";
+
 type Source = { source: string; section: string; score: number };
 type Message = {
   role: "user" | "assistant";
@@ -35,7 +37,7 @@ export default function Home() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/info")
+    fetch(`${API}/api/info`)
       .then((r) => r.json())
       .then((d) => d.voice_ready && d.salon_phone && setSalonPhone(d.salon_phone))
       .catch(() => {});
@@ -48,7 +50,7 @@ export default function Home() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch("http://localhost:8000/api/intake/upload", {
+      const res = await fetch(`${API}/api/intake/upload`, {
         method: "POST",
         body: form,
       });
@@ -93,7 +95,7 @@ export default function Home() {
     setMessages((prev) => [...prev, { role: "user", text: question }]);
     setLoading(true);
     try {
-      const res = await fetch("http://localhost:8000/api/chat", {
+      const res = await fetch(`${API}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: question, session_id: sessionId }),
@@ -159,7 +161,7 @@ export default function Home() {
                         disabled={!!rated[i]}
                         onClick={() => {
                           setRated((p) => ({ ...p, [i]: dir }));
-                          fetch("http://localhost:8000/api/feedback", {
+                          fetch(`${API}/api/feedback`, {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({

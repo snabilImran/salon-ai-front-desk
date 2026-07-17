@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const API = "http://localhost:8000";
+import { API } from "@/lib/api";
 
 type Extracted = Record<
   string,

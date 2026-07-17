@@ -1,0 +1,38 @@
+# Render blueprint — "infrastructure as code": Render reads this file and
+# knows exactly how to build and run the backend. One click instead of a
+# form. Free plan: 750 instance-hours/month = one service running 24/7.
+services:
+  - type: web
+    name: salon-ai-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    region: ohio            # near Twilio/OpenAI/Deepgram = fast phone turns
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7       # cloud-safe Python; all our deps ship wheels for it
+      - key: OPENAI_API_KEY
+        sync: false          # sync:false = "I'll paste the secret in the dashboard"
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
+      - key: LANGFUSE_BASE_URL
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false          # your Vercel URL, e.g. https://your-app.vercel.app

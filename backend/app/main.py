@@ -27,6 +27,17 @@ for stream in (sys.stdout, sys.stderr):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Cloud boxes (Render free tier) have EPHEMERAL disks — the vector index
+    # may not exist after a deploy/restart. Self-heal: rebuild the brain on
+    # boot from the committed knowledge docs (a few seconds, pennies).
+    import asyncio
+
+    from . import vector_store
+    if not vector_store.collection_ready():
+        print("[startup] knowledge index missing - ingesting...", flush=True)
+        from . import ingest as ingest_module
+        await asyncio.to_thread(ingest_module.main)
+        print("[startup] brain rebuilt", flush=True)
     yield
     # On shutdown, push any queued Langfuse traces out before the process
     # dies — otherwise the last few recordings are silently lost.
@@ -36,11 +47,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Glow & Grace AI Front Desk", lifespan=lifespan)
 
-# CORS = browser security rule. Without this, a page on localhost:3000
-# (React) is not allowed to call an API on localhost:8000 (this server).
+# CORS = browser security rule. Without this, the chat page is not allowed
+# to call this API from a different address. Locally that page is
+# localhost:3000; in production it's the Vercel domain (FRONTEND_ORIGIN).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=list({os.getenv("FRONTEND_ORIGIN", "http://localhost:3000"),
+                        "http://localhost:3000"}),
     allow_methods=["*"],
     allow_headers=["*"],
 )

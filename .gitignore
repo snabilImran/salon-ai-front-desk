@@ -12,8 +12,9 @@ __pycache__/
 backend/data/index/
 backend/data/qdrant/
 backend/data/salon.db
-backend/data/knowledge_crawled/
 backend/data/sms_outbox.jsonl
+# (knowledge_crawled IS committed now: cloud deploys rebuild the brain
+#  from it on boot, since free-tier disks are wiped on every deploy)
 
 # Node / Next.js
 node_modules/

@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-const API = "http://localhost:8000";
+import { API } from "@/lib/api";
 
 type Summary = {
   bookings: {
