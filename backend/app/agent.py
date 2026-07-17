@@ -227,6 +227,68 @@ VOICE_STYLE_NOTE = (
 )
 
 
+_SENTENCE_END = (". ", "! ", "? ", ".\n", "!\n", "?\n")
+
+
+def chat_stream(message: str, session_id: str, caller_phone: str | None = None):
+    """Streaming twin of chat() for the phone: yields the answer SENTENCE BY
+    SENTENCE while the model is still writing the rest — the caller hears
+    the first words a second or more sooner.
+
+    Gate interactions stay safe: a resume (yes/no verdict) delegates to the
+    battle-tested chat(), and a mid-stream freeze at the gate yields the
+    same deterministic confirmation question as always.
+    """
+    if session_id in _pending_gate:
+        yield chat(message, session_id, True, caller_phone)["answer"]
+        return
+
+    from langchain_core.messages import AIMessageChunk
+
+    config = {
+        "configurable": {"thread_id": session_id},
+        "callbacks": _callbacks,
+        "run_name": "salon-agent",
+        "metadata": {"langfuse_session_id": session_id, "langfuse_tags": ["agent", "voice"]},
+    }
+    note = VOICE_STYLE_NOTE
+    if caller_phone:
+        note += (f" The customer is calling from {caller_phone} — if they "
+                 "say 'this number' or 'the number I'm calling from', "
+                 "use that exact number.")
+
+    buffer = ""
+    interrupt_actions: list | None = None
+
+    for mode, payload in _agent.stream(
+        {"messages": [("system", note), ("user", message)]},
+        config,
+        stream_mode=["messages", "updates"],
+    ):
+        if mode == "updates":
+            if isinstance(payload, dict) and "__interrupt__" in payload:
+                interrupt_actions = payload["__interrupt__"][0].value["action_requests"]
+        elif mode == "messages":
+            chunk, _meta = payload
+            content = getattr(chunk, "content", "")
+            if isinstance(chunk, AIMessageChunk) and isinstance(content, str) and content:
+                buffer += content
+                # speak complete sentences as soon as they exist
+                while len(buffer) > 30:
+                    cut = min((i for i in (buffer.find(e) for e in _SENTENCE_END) if i != -1),
+                              default=-1)
+                    if cut == -1:
+                        break
+                    yield buffer[:cut + 1].strip()
+                    buffer = buffer[cut + 2:]
+
+    if interrupt_actions is not None:
+        _pending_gate[session_id] = interrupt_actions
+        yield _confirmation_question(interrupt_actions)
+    elif buffer.strip():
+        yield buffer.strip()
+
+
 def chat(message: str, session_id: str, voice: bool = False,
          caller_phone: str | None = None) -> dict:
     """One turn of conversation. Same session_id = same remembered chat.

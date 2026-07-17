@@ -168,27 +168,52 @@ async def voice_stream(ws: WebSocket) -> None:
     # ----- the Brain -----
 
     async def handle_turn(user_text: str, my_gen: int) -> None:
-        """words -> agent -> voice, with human-feel rules applied."""
+        """words -> agent -> voice. The agent's answer arrives SENTENCE BY
+        SENTENCE (token streaming) — the caller hears the first words while
+        the model is still writing the rest."""
         nonlocal speaking
-        agent_task = asyncio.create_task(
-            asyncio.to_thread(agent.chat, user_text, call_sid, True, customer_phone)
-        )
-        done, _ = await asyncio.wait({agent_task}, timeout=FILLER_AFTER_SECONDS)
-        if not done and gen == my_gen:
-            speaking = True
-            await speak_cached(FILLERS[my_gen % len(FILLERS)], my_gen)
-            # Booking turns chain several tools (6-10s) — keep the line
-            # alive so the caller never wonders if the call dropped.
-            while True:
-                done, _ = await asyncio.wait({agent_task}, timeout=KEEPALIVE_EVERY_SECONDS)
-                if done or gen != my_gen:
-                    break
-                await speak_cached(KEEPALIVE_PHRASE, my_gen)
-        answer = (await agent_task)["answer"]
-        if gen != my_gen:
-            return  # the caller has moved on — drop this stale answer
-        speaking = True
-        await speak_streaming(answer, my_gen)
+        queue: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def produce() -> None:
+            """Runs the sync agent stream in a thread, feeding the queue."""
+            try:
+                for piece in agent.chat_stream(user_text, call_sid, customer_phone):
+                    loop.call_soon_threadsafe(queue.put_nowait, piece)
+            except Exception as e:
+                print(f"[turn] agent stream crashed: {type(e).__name__}: {e}", flush=True)
+                loop.call_soon_threadsafe(
+                    queue.put_nowait,
+                    "Sorry, something went wrong on my side — could you say that again?")
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)  # end marker
+
+        producer = asyncio.create_task(asyncio.to_thread(produce))
+
+        # Wait for the FIRST sentence; fill any silence like a human would.
+        waits = 0
+        while True:
+            try:
+                timeout = FILLER_AFTER_SECONDS if waits == 0 else KEEPALIVE_EVERY_SECONDS
+                piece = await asyncio.wait_for(queue.get(), timeout)
+                break
+            except TimeoutError:
+                if gen != my_gen:
+                    await producer
+                    return  # caller moved on while we were thinking
+                speaking = True
+                await speak_cached(
+                    FILLERS[my_gen % len(FILLERS)] if waits == 0 else KEEPALIVE_PHRASE,
+                    my_gen)
+                waits += 1
+
+        # Speak sentences as they arrive; drop everything if interrupted.
+        while piece is not None:
+            if gen == my_gen:
+                speaking = True
+                await speak_streaming(piece, my_gen)
+            piece = await queue.get()
+        await producer
 
     # ----- the Ears -----
 
