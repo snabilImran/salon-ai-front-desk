@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Glow & Grace — AI Front Desk",
-  description: "AI receptionist for Glow & Grace Beauty Salon",
+  title: "Wakeup Beauty Salon — AI Front Desk",
+  description: "Grace, the AI receptionist — chat, book, or call",
 };
 
 export default function RootLayout({

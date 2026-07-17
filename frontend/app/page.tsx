@@ -24,13 +24,53 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      text: "Hi, welcome to Glow & Grace Beauty Salon! 💜 I can help with services, prices, policies, and hours. What would you like to know?",
+      text: "Hi, welcome to Wakeup Beauty Salon! 💜 I'm Grace — I can help with services, prices, policies and hours, book you an appointment, or read your intake form if you attach a photo (📎). What would you like to know?",
     },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   // message index -> "up" | "down" once the visitor has rated that reply
   const [rated, setRated] = useState<Record<number, "up" | "down">>({});
+  const [salonPhone, setSalonPhone] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch("http://localhost:8000/api/info")
+      .then((r) => r.json())
+      .then((d) => d.voice_ready && d.salon_phone && setSalonPhone(d.salon_phone))
+      .catch(() => {});
+  }, []);
+
+  async function uploadForm(file: File) {
+    // The Eyes, embedded in the chat: photo/PDF in -> reading out loud.
+    setMessages((prev) => [...prev, { role: "user", text: `📎 ${file.name}` }]);
+    setLoading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("http://localhost:8000/api/intake/upload", {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const data = await res.json();
+      const ex = data.extracted;
+      const who = [ex.full_name?.value, ex.phone?.value].filter(Boolean).join(" · ");
+      const text =
+        data.status === "approved"
+          ? `Thanks! I've read your form${who ? ` — ${who}` : ""}. Everything looks good, you're all set! ✅`
+          : `Thanks! I've read your form${who ? ` — ${who}` : ""}, and passed it to our team for a quick double-check. We'll confirm shortly! 🕐`;
+      setMessages((prev) => [...prev, { role: "assistant", text }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", text: "Sorry — I couldn't read that file. A clear photo (JPG/PNG) or PDF of the form works best!" },
+      ]);
+    } finally {
+      setLoading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
   // One random ID per widget load — sent with every message so the backend's
   // tracing (Langfuse) can group this visitor's whole conversation together.
   // crypto.randomUUID only exists on https/localhost — fall back gracefully
@@ -82,8 +122,18 @@ export default function Home() {
       <div className="flex h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
         {/* Header */}
         <header className="bg-gradient-to-r from-purple-600 to-rose-500 px-6 py-4 text-white">
-          <h1 className="text-lg font-semibold">Glow &amp; Grace Beauty Salon</h1>
-          <p className="text-sm text-purple-100">AI Receptionist · online 24/7</p>
+          <h1 className="text-lg font-semibold">Wakeup Beauty Salon</h1>
+          <p className="text-sm text-purple-100">
+            Grace · AI Receptionist · online 24/7
+            {salonPhone && (
+              <>
+                {" · "}
+                <a href={`tel:${salonPhone}`} className="underline decoration-purple-300 underline-offset-2 hover:text-white">
+                  📞 or call {salonPhone}
+                </a>
+              </>
+            )}
+          </p>
         </header>
 
         {/* Messages */}
@@ -185,6 +235,20 @@ export default function Home() {
             send(input);
           }}
         >
+          <label
+            title="Send a photo or PDF of your intake form — I'll read it"
+            className={`cursor-pointer rounded-full px-2 py-2 text-lg transition hover:bg-purple-50 ${loading ? "pointer-events-none opacity-40" : ""}`}
+          >
+            📎
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,application/pdf"
+              className="hidden"
+              disabled={loading}
+              onChange={(e) => e.target.files?.[0] && uploadForm(e.target.files[0])}
+            />
+          </label>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}

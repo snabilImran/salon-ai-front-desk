@@ -7,6 +7,7 @@ sends an order to POST /api/chat, the waiter carries it to the kitchen
 Run:  venv\\Scripts\\uvicorn app.main:app --reload --port 8000
 """
 
+import os
 import sys
 from contextlib import asynccontextmanager
 
@@ -56,6 +57,15 @@ class ChatRequest(BaseModel):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/info")
+def info():
+    """Public bits the widget displays: the salon's AI phone line."""
+    return {
+        "salon_phone": os.getenv("TWILIO_FROM_NUMBER"),
+        "voice_ready": voice.VOICE_READY,
+    }
 
 
 @app.post("/api/chat")
