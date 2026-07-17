@@ -104,3 +104,29 @@ def intake_review(record_id: int, review: ReviewRequest):
 def analytics_summary():
     """Bookings, intake, SMS, and AI usage — one JSON for the dashboard."""
     return analytics.summary()
+
+
+# ---------- Phase 6: quality signals ----------
+
+class FeedbackRequest(BaseModel):
+    session_id: str
+    helpful: bool
+    comment: str | None = None
+
+
+@app.post("/api/feedback")
+def feedback(req: FeedbackRequest):
+    """Customer thumbs up/down on the chat — stored as a Langfuse score
+    attached to the conversation (session), so quality is filterable in
+    the flight recorder, not buried in a spreadsheet."""
+    if not rag.LANGFUSE_ENABLED:
+        return {"ok": False, "reason": "tracing disabled"}
+    from langfuse import get_client
+
+    get_client().create_score(
+        name="user-feedback",
+        value=1.0 if req.helpful else 0.0,
+        session_id=req.session_id[:200],
+        comment=(req.comment or "")[:500] or None,
+    )
+    return {"ok": True}

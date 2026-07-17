@@ -29,6 +29,8 @@ export default function Home() {
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  // message index -> "up" | "down" once the visitor has rated that reply
+  const [rated, setRated] = useState<Record<number, "up" | "down">>({});
   // One random ID per widget load — sent with every message so the backend's
   // tracing (Langfuse) can group this visitor's whole conversation together.
   // crypto.randomUUID only exists on https/localhost — fall back gracefully
@@ -99,6 +101,38 @@ export default function Home() {
                 }
               >
                 <p className="whitespace-pre-wrap">{m.text}</p>
+                {m.role === "assistant" && i > 0 && (
+                  <div className="mt-1.5 flex gap-1.5">
+                    {(["up", "down"] as const).map((dir) => (
+                      <button
+                        key={dir}
+                        disabled={!!rated[i]}
+                        onClick={() => {
+                          setRated((p) => ({ ...p, [i]: dir }));
+                          fetch("http://localhost:8000/api/feedback", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              session_id: sessionId,
+                              helpful: dir === "up",
+                              comment: m.text.slice(0, 120),
+                            }),
+                          }).catch(() => {});
+                        }}
+                        className={`rounded-full px-1.5 text-[11px] transition ${
+                          rated[i] === dir
+                            ? "bg-purple-100 ring-1 ring-purple-300"
+                            : rated[i]
+                              ? "opacity-30"
+                              : "opacity-40 hover:opacity-100"
+                        }`}
+                        title={dir === "up" ? "Helpful" : "Not helpful"}
+                      >
+                        {dir === "up" ? "👍" : "👎"}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {m.sources && m.sources.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5 border-t border-gray-200 pt-2">
                     {m.sources.map((s, j) => (
